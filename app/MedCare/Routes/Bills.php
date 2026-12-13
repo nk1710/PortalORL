@@ -8,10 +8,12 @@ use MedCare\Clock;
 use MedCare\Db;
 use MedCare\FormReader;
 use MedCare\Page;
+use MedCare\Services\BillDocument;
 use MedCare\Services\Billing;
 use MedCare\Services\Payments;
 use MedCare\Services\Returns;
 use MedCare\SimilarCustomerWarning;
+use MedCare\Store;
 use MedCare\Units;
 use MedCare\Validation;
 use MedCare\ValidationError;
@@ -137,6 +139,25 @@ final class Bills
             'returns' => Returns::forBill($db, $id), 'balance' => Payments::balance($db, $id),
             'payments' => Payments::forBill($db, $id),
         ]);
+    }
+
+    /** Downloads a saved bill in PDF or Word (.docx) format only. */
+    public static function download(Db $db, int $id): Response
+    {
+        $raw = strtolower(Request::query('format', 'pdf'));
+        $format = match ($raw) {
+            '', 'pdf' => 'pdf',
+            'word', 'docx' => 'word',
+            default => throw new ValidationError('Bill can only be downloaded as PDF or Word.'),
+        };
+        $doc = BillDocument::load($db, $id);
+        $ext = $format === 'word' ? 'docx' : 'pdf';
+        $mime = $format === 'word'
+            ? 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+            : 'application/pdf';
+        $file = Store::uploadFolder() . '/' . bin2hex(random_bytes(16)) . ".$ext";
+        $format === 'word' ? BillDocument::writeWord($doc, $file) : BillDocument::writePdf($doc, $file);
+        return Response::download($file, BillDocument::filename($doc['bill'], $format), $mime, true);
     }
 
     /** Records money received for a credit bill. */

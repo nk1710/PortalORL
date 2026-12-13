@@ -39,6 +39,7 @@ final class App
         ['POST', '/billing/new', self::USER, [Bills::class, 'save']],
         ['POST', '/billing/quote', self::USER, [Bills::class, 'quote']],
         ['GET', '/billing/{id}', self::USER, [Bills::class, 'detail']],
+        ['GET', '/billing/{id}/download', self::USER, [Bills::class, 'download']],
         ['POST', '/billing/{id}/payment', self::USER, [Bills::class, 'receivePayment']],
         ['GET POST', '/billing/{id}/return', self::ADMIN, [Bills::class, 'returnItems']],
 

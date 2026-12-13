@@ -8,7 +8,9 @@ use MedCare\Branches;
 use MedCare\Clock;
 use MedCare\Db;
 use MedCare\PinError;
+use MedCare\Routes\Bills;
 use MedCare\Services\Backup;
+use MedCare\Services\BillDocument;
 use MedCare\Services\Billing;
 use MedCare\Services\Payments;
 use MedCare\Services\Pin;
@@ -163,6 +165,28 @@ $_SESSION = ['user_id' => $adminJasola['id'], 'username' => $adminJasola['userna
     'credential' => hash('sha256', $adminJasola['password_hash'])];
 Web::loadUser($palwal->db(), 'palwal');
 $check('shared admin session works on palwal too', 'owner', Web::user()['username'] ?? null);
+
+// Bill PDF and Word (.docx) downloads
+$doc = BillDocument::load($palwal->db(), $first);
+$pdfFile = "$folder/bill.pdf";
+$docxFile = "$folder/bill.docx";
+BillDocument::writePdf($doc, $pdfFile);
+BillDocument::writeWord($doc, $docxFile);
+$pdfBytes = (string) file_get_contents($pdfFile);
+$check('bill PDF starts with PDF header and ends with EOF', true,
+    str_starts_with($pdfBytes, '%PDF-1.4') && str_contains($pdfBytes, '%%EOF') && str_contains($pdfBytes, 'Paracetamol'));
+$zip = new ZipArchive();
+$zipOk = $zip->open($docxFile) === true;
+$docXml = $zipOk ? (string) $zip->getFromName('word/document.xml') : '';
+if ($zipOk) {
+    $zip->close();
+}
+$check('bill Word document contains valid XML with medicine name', true,
+    $zipOk && str_contains($docXml, 'Paracetamol') && str_contains($docXml, $doc['bill']['bill_no']));
+$_GET['format'] = 'csv';
+$check('non-PDF/Word bill download format is rejected', ValidationError::class,
+    $error(static fn () => Bills::download($palwal->db(), $first)));
+$_GET = [];
 
 unset($palwal, $jasola, $jasolaDb);
 $files = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($folder, FilesystemIterator::SKIP_DOTS),

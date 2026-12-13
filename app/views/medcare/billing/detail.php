@@ -11,7 +11,9 @@ $isCredit = $bill['payment_mode'] === Billing::CREDIT;
   <div class="d-flex gap-2 flex-wrap">
     <?php if (Web::isAdmin()): ?><a class="btn btn-outline-primary" href="<?= url("/billing/{$bill['id']}/return") ?>">Return items</a><?php endif ?>
     <a class="btn btn-outline-primary" href="<?= url('/billing/new') ?>">New bill</a>
-    <button class="btn btn-primary" type="button" data-print>Print slip</button>
+    <a class="btn btn-outline-primary" href="<?= url("/billing/{$bill['id']}/download", ['format' => 'word']) ?>">Download Word</a>
+    <a class="btn btn-primary" href="<?= url("/billing/{$bill['id']}/download", ['format' => 'pdf']) ?>">Download PDF</a>
+    <button class="btn btn-outline-secondary" type="button" data-print>Print slip</button>
   </div>
 </div>
 <div class="panel slip">
