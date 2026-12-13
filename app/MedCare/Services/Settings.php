@@ -1,0 +1,46 @@
+<?php
+declare(strict_types=1);
+
+namespace MedCare\Services;
+
+use MedCare\Db;
+
+/** Application settings stored as key and value pairs. */
+final class Settings
+{
+    public const DEFAULTS = [
+        'store_name' => 'ORL International Hospital',
+        'store_address' => '',
+        'store_phone' => '',
+        'gst_number' => '',
+        'default_gst_rate' => 500,
+        'low_stock_level' => 10,
+        'excel_mapping' => [],
+    ];
+
+    public static function get(Db $db, string $key): mixed
+    {
+        return self::all($db)[$key];
+    }
+
+    public static function all(Db $db): array
+    {
+        $values = self::DEFAULTS;
+        foreach ($db->all('SELECT key, value FROM settings') as $row) {
+            // Data from the desktop application can have settings that are not used here.
+            if (array_key_exists($row['key'], $values)) {
+                $values[$row['key']] = json_decode($row['value'], true);
+            }
+        }
+        return $values;
+    }
+
+    public static function save(Db $db, string $key, mixed $value): void
+    {
+        if (!array_key_exists($key, self::DEFAULTS)) {
+            throw new \LogicException("Unknown setting $key");
+        }
+        $db->run('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', [$key,
+            json_encode(is_array($value) ? (object) $value : $value, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)]);
+    }
+}

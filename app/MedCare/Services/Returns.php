@@ -1,0 +1,98 @@
+<?php
+declare(strict_types=1);
+
+namespace MedCare\Services;
+
+use MedCare\Actor;
+use MedCare\Clock;
+use MedCare\Db;
+use MedCare\Units;
+use MedCare\ValidationError;
+
+/** Customer returns. Returned items go back to the batch they were sold from. */
+final class Returns
+{
+    /** Bill items with what was already returned and refunded. */
+    public static function returnableItems(Db $db, int $billId): array
+    {
+        return $db->all('SELECT i.*, t.batch_no, t.expiry_date, COALESCE(SUM(r.quantity), 0) AS returned, '
+            . 'COALESCE(SUM(r.amount), 0) AS refunded, COALESCE(SUM(r.taxable_amount), 0) AS refunded_taxable '
+            . 'FROM bill_items i JOIN batches t ON t.id = i.batch_id '
+            . 'LEFT JOIN return_items r ON r.bill_item_id = i.id '
+            . 'WHERE i.bill_id = ? GROUP BY i.id ORDER BY i.id', [$billId]);
+    }
+
+    public static function forBill(Db $db, int $billId): array
+    {
+        return $db->all('SELECT r.*, i.product_name, t.batch_no, ri.quantity, ri.amount FROM returns r '
+            . 'JOIN return_items ri ON ri.return_id = r.id JOIN bill_items i ON i.id = ri.bill_item_id '
+            . 'JOIN batches t ON t.id = i.batch_id WHERE r.bill_id = ? ORDER BY ri.id', [$billId]);
+    }
+
+    /**
+     * Rounds the refund like the bill, so full returns add up to the bill total.
+     * Bills made before rounding was introduced can have paise; they stay exact.
+     */
+    private static function refund(array $bill, array $items, int $lineTotal): int
+    {
+        if ($bill['total'] % 100) {
+            return $lineTotal;
+        }
+        $earlier = array_sum(array_column($items, 'refunded'));
+        return Units::roundToRupee($earlier + $lineTotal) - Units::roundToRupee($earlier);
+    }
+
+    /**
+     * Takes items back and returns the amount of money to give to the customer.
+     *
+     * @param array<int, int> $quantities bill item id => returned quantity
+     */
+    public static function record(Db $db, Actor $actor, int $billId, array $quantities, string $pin,
+                                  string $reason): int
+    {
+        $reason = Audit::requireReason($reason);
+        $quantities = array_filter($quantities);
+        if (!$quantities) {
+            throw new ValidationError('Please enter a quantity for at least one item.');
+        }
+        Pin::verify($db, $pin);
+        return $db->transaction(static function () use ($db, $actor, $billId, $quantities, $reason): int {
+            $bill = Billing::get($db, $billId);
+            $items = array_column(self::returnableItems($db, $billId), null, 'id');
+            $returnId = $db->insert('returns', ['bill_id' => $billId, 'refund_total' => 0, 'reason' => $reason,
+                'created_at' => Clock::timestamp(), 'created_by' => $actor->id]);
+            $lineTotal = 0;
+            $names = [];
+            foreach ($quantities as $itemId => $quantity) {
+                $item = $items[$itemId] ?? throw new ValidationError('An item does not belong to this bill.');
+                $left = $item['quantity'] - $item['returned'];
+                if ($quantity < 1 || $quantity > $left) {
+                    throw new ValidationError("{$item['product_name']}, batch {$item['batch_no']}: "
+                        . "at most $left can be returned.");
+                }
+                // Refund up to the share of all returned units, so that several partial
+                // returns add up exactly to the amount that was paid.
+                $returned = $item['returned'] + $quantity;
+                $amount = Units::divideHalfUp($item['amount'] * $returned, $item['quantity']) - $item['refunded'];
+                $taxable = Units::divideHalfUp($item['taxable_amount'] * $returned, $item['quantity'])
+                    - $item['refunded_taxable'];
+                $lineTotal += $amount;
+                $db->insert('return_items', ['return_id' => $returnId, 'bill_item_id' => $itemId,
+                    'quantity' => $quantity, 'taxable_amount' => $taxable, 'gst_amount' => $amount - $taxable,
+                    'amount' => $amount]);
+                Stock::move($db, $actor, $item['batch_id'], 'RETURN', $quantity,
+                    "Return for bill {$bill['bill_no']}");
+                $names[] = "{$item['product_name']} × $quantity";
+            }
+            $refund = self::refund($bill, $items, $lineTotal);
+            // On an unpaid credit bill the refund first reduces the amount due.
+            $cash = max(0, $refund - Payments::balance($db, $billId)['due']);
+            $db->update('returns', $returnId, ['refund_total' => $refund, 'cash_refund' => $cash]);
+            Audit::record($db, $actor, 'RETURN', 'bill', $billId, new: [
+                'bill_no' => $bill['bill_no'], 'refund' => Units::rupees($refund),
+                'cash_refund' => Units::rupees($cash), 'items' => implode('; ', $names),
+            ], reason: $reason);
+            return $cash;
+        });
+    }
+}

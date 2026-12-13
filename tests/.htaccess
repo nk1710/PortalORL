@@ -1,0 +1,2 @@
+# Second lock: the code is never served, even if rewriting is switched off.
+Require all denied
