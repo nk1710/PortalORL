@@ -1,0 +1,10 @@
+# Data and secrets never belong in the repository.
+/local-data/
+/portal-data/
+*.db
+*.db-journal
+*.xls
+*.xlsx
+*.csv
+*.log
+.env
