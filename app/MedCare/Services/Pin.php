@@ -42,8 +42,9 @@ final class Pin
         if ($value === '') {
             throw new PinError('Please enter the admin PIN.');
         }
-        $problem = $db->transaction(static function () use ($db, $value): string {
-            $row = $db->row('SELECT * FROM admin_pin WHERE id = 1');
+        $target = CentralAdmin::isSetupDone() ? CentralAdmin::db() : $db;
+        $problem = $target->transaction(static function () use ($target, $value): string {
+            $row = $target->row('SELECT * FROM admin_pin WHERE id = 1');
             $now = Clock::timestamp();
             $attempts = $row['failed_attempts'];
             if ($row['locked_until']) {
@@ -63,7 +64,7 @@ final class Pin
             } else {
                 $problem = 'Wrong admin PIN. ' . (self::MAX_ATTEMPTS - $attempts) . ' attempt(s) left.';
             }
-            $db->update('admin_pin', 1, ['failed_attempts' => $attempts, 'locked_until' => $lockedUntil]);
+            $target->update('admin_pin', 1, ['failed_attempts' => $attempts, 'locked_until' => $lockedUntil]);
             return $problem;
         });
         if ($problem !== '') {
@@ -79,5 +80,8 @@ final class Pin
             $db->update('admin_pin', 1, ['pin_hash' => $hash, 'updated_at' => Clock::timestamp()]);
             Audit::record($db, $actor, 'CHANGE_PIN', 'admin_pin');
         });
+        if (CentralAdmin::isSetupDone()) {
+            CentralAdmin::updatePin($hash);
+        }
     }
 }

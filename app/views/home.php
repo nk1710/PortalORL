@@ -20,10 +20,10 @@
       <span>Staff attendance</span>
       <span class="badge text-bg-light border">Coming soon</span>
     </div>
-    <a class="portal-card" href="<?= url('/') ?>">
+    <a class="portal-card" href="/medcare">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 20.5a5 5 0 0 1-7-7l7-7a5 5 0 0 1 7 7zM7 10l7 7M18 15v6M15 18h6"/></svg>
-      <span class="portal-name">MedCare</span>
-      <span>Medicines, billing and stock</span>
+      <span class="portal-name">Pharmacy (MedCare)</span>
+      <span>Palwal &amp; Jasola · Medicines, billing and stock</span>
       <span class="portal-go">Open</span>
     </a>
   </div>

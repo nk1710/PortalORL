@@ -37,13 +37,26 @@ final class Web
 
     // --- Login -----------------------------------------------------------------
 
-    /** Finds the user of this session. A new password or a blocked account ends it. */
-    public static function loadUser(Db $db): void
+    /** Finds the user of this session. Staff are restricted to their branch; admins work across branches. */
+    public static function loadUser(Db $db, ?string $branch = null): void
     {
-        self::$user = isset($_SESSION['user_id']) ? Users::findActive($db, $_SESSION['user_id']) : null;
-        if (self::$user && !hash_equals($_SESSION['credential'] ?? '', self::credential(self::$user))) {
+        $branch ??= Branches::current();
+        if (!isset($_SESSION['user_id'])) {
             self::$user = null;
+            return;
         }
+        if (($_SESSION['role'] ?? '') === 'ADMIN') {
+            $user = $db->row(
+                "SELECT * FROM users WHERE username = ? AND role = 'ADMIN' AND active = 1",
+                [(string) ($_SESSION['username'] ?? '')]
+            );
+        } elseif (($_SESSION['branch'] ?? '') === $branch) {
+            $user = Users::findActive($db, (int) $_SESSION['user_id']);
+        } else {
+            self::$user = null;
+            return;
+        }
+        self::$user = ($user && hash_equals($_SESSION['credential'] ?? '', self::credential($user))) ? $user : null;
     }
 
     /** Changes with the password, so a reset logs out every device of the user. */
@@ -52,10 +65,13 @@ final class Web
         return hash('sha256', $user['password_hash']);
     }
 
-    public static function logIn(array $user): void
+    public static function logIn(array $user, ?string $branch = null): void
     {
         self::logOut();
         $_SESSION['user_id'] = $user['id'];
+        $_SESSION['username'] = $user['username'];
+        $_SESSION['role'] = $user['role'];
+        $_SESSION['branch'] = $branch ?? Branches::current();
         $_SESSION['credential'] = self::credential($user);
         self::$user = $user;
     }

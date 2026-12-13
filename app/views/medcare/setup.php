@@ -1,14 +1,17 @@
-<?php use Portal\Request; ?>
+<?php
+use MedCare\Branches;
+use Portal\Request;
+?>
 <div class="panel">
-  <h1 class="mb-1">Welcome</h1>
-  <p class="text-secondary">Create the admin account and the admin PIN to get started.</p>
+  <h1 class="mb-1">Welcome · <?= e(Branches::label()) ?></h1>
+  <p class="text-secondary">Create the shared admin account and admin PIN (used across Palwal and Jasola).</p>
   <form method="post" class="row g-3">
     <?= csrf() ?>
     <?php if ($needs_key): ?>
     <?= field('setup_key', 'Setup key', Request::form('setup_key'), ['required' => true, 'width' => 'col-12', 'autocomplete' => 'off',
         'help' => "Open the file $key_file in the File Manager of your hosting and copy its text."]) ?>
     <?php endif ?>
-    <?= field('store_name', 'Store name', Request::form('store_name', $store['store_name']), ['required' => true, 'width' => 'col-12', 'maxlength' => 200]) ?>
+    <?= field('store_name', 'Store name', Request::form('store_name', $default_store_name ?? $store['store_name']), ['required' => true, 'width' => 'col-12', 'maxlength' => 200]) ?>
     <?= field('username', 'Admin username', Request::form('username'), ['required' => true, 'width' => 'col-12',
         'pattern' => '[A-Za-z0-9._\-]{3,32}', 'title' => '3 to 32 letters, digits, dots, dashes or underscores', 'autocomplete' => 'username', 'autocapitalize' => 'none']) ?>
     <?= field('password', 'Password', '', ['type' => 'password', 'required' => true, 'width' => 'col-6', 'minlength' => 8, 'maxlength' => 72, 'autocomplete' => 'new-password']) ?>

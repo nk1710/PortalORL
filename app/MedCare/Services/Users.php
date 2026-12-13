@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace MedCare\Services;
 
 use MedCare\Actor;
+use MedCare\Branches;
 use MedCare\Clock;
 use MedCare\Db;
 use MedCare\NotFoundError;
@@ -46,15 +47,19 @@ final class Users
         if (trim($storeName) === '') {
             throw new ValidationError('Store name is required.');
         }
-        $db->transaction(static function () use ($db, $storeName, $username, $password, $pin): void {
-            if (self::isSetupDone($db)) {
+        $id = $db->transaction(static function () use ($db, $storeName, $username, $password, $pin): int {
+            if (self::isSetupDone($db) || CentralAdmin::isSetupDone()) {
                 throw new ValidationError('Setup has already been completed.');
             }
             $id = self::insert($db, $username, $password, 'ADMIN');
             Pin::setInitial($db, $pin);
             Settings::save($db, 'store_name', trim($storeName));
             Audit::record($db, new Actor($id, trim($username)), 'FIRST_RUN_SETUP', 'user', $id);
+            return $id;
         });
+        $user = $db->row('SELECT username, password_hash FROM users WHERE id = ?', [$id]);
+        $pinRow = $db->row('SELECT pin_hash FROM admin_pin WHERE id = 1');
+        CentralAdmin::saveInitial($user['username'], $user['password_hash'], $pinRow['pin_hash']);
     }
 
     private static function insert(Db $db, string $username, string $password, string $role): int
@@ -96,10 +101,18 @@ final class Users
 
     public static function create(Db $db, Actor $actor, string $username, string $password, string $role): void
     {
-        $db->transaction(static function () use ($db, $actor, $username, $password, $role): void {
+        if ($role === 'ADMIN') {
+            CentralAdmin::ensureNotStaffElsewhere($username, Branches::current());
+        }
+        $id = $db->transaction(static function () use ($db, $actor, $username, $password, $role): int {
             $id = self::insert($db, $username, $password, $role);
             Audit::record($db, $actor, 'CREATE', 'user', $id, new: ['username' => trim($username), 'role' => $role]);
+            return $id;
         });
+        if ($role === 'ADMIN') {
+            $user = $db->row('SELECT username, password_hash, active FROM users WHERE id = ?', [$id]);
+            CentralAdmin::upsertAdmin($user['username'], $user['password_hash'], (bool) $user['active']);
+        }
     }
 
     /** Changes role and status, and optionally resets the password. */
@@ -109,14 +122,22 @@ final class Users
         if (!in_array($role, self::ROLES, true)) {
             throw new ValidationError('Role is not valid.');
         }
+        $existing = $db->row('SELECT * FROM users WHERE id = ?', [$id]);
+        if (!$existing) {
+            throw new NotFoundError('User not found.');
+        }
+        if ($role === 'ADMIN' && $existing['role'] !== 'ADMIN') {
+            CentralAdmin::ensureNotStaffElsewhere($existing['username'], Branches::current());
+        }
         $db->transaction(static function () use ($db, $actor, $id, $role, $active, $newPassword): void {
             $user = $db->row('SELECT * FROM users WHERE id = ?', [$id]);
             if (!$user) {
                 throw new NotFoundError('User not found.');
             }
             $losesAdmin = $user['role'] === 'ADMIN' && $user['active'] && ($role !== 'ADMIN' || !$active);
-            if ($losesAdmin && !$db->row(
-                "SELECT 1 FROM users WHERE role = 'ADMIN' AND active = 1 AND id <> ?", [$id])) {
+            $hasOtherInBranch = $db->row(
+                "SELECT 1 FROM users WHERE role = 'ADMIN' AND active = 1 AND id <> ?", [$id]) !== null;
+            if ($losesAdmin && !$hasOtherInBranch && !CentralAdmin::hasOtherActiveAdmin($user['username'])) {
                 throw new ValidationError('There must be at least one active admin.');
             }
             $db->update('users', $id, ['role' => $role, 'active' => (int) $active]);
@@ -128,5 +149,11 @@ final class Users
             Audit::record($db, $actor, 'UPDATE', 'user', $id,
                 ['role' => $user['role'], 'active' => (bool) $user['active']], $new);
         });
+        $updated = $db->row('SELECT * FROM users WHERE id = ?', [$id]);
+        if ($role === 'ADMIN') {
+            CentralAdmin::upsertAdmin($updated['username'], $updated['password_hash'], (bool) $updated['active']);
+        } elseif ($existing['role'] === 'ADMIN') {
+            CentralAdmin::demoteAdmin($existing['username']);
+        }
     }
 }

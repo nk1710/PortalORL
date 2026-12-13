@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace MedCare\Routes;
 
 use MedCare\AppError;
+use MedCare\Branches;
 use MedCare\Db;
 use MedCare\Services\Users;
 use MedCare\ValidationError;
@@ -45,8 +46,11 @@ final class Accounts
                 Web::flashErrors($error);
             }
         }
-        return Web::page($db, 'setup', 'First-run setup',
-            ['needs_key' => $key !== '', 'key_file' => basename(Paths::data()) . '/' . self::KEY_FILE]);
+        return Web::page($db, 'setup', 'First-run setup', [
+            'needs_key' => $key !== '',
+            'key_file' => basename(Paths::data()) . '/' . self::KEY_FILE,
+            'default_store_name' => Branches::defaultStoreName(),
+        ]);
     }
 
     /**

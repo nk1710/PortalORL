@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 use MedCare\Actor;
 use MedCare\AppError;
+use MedCare\Branches;
 use MedCare\Clock;
 use MedCare\Db;
 use MedCare\PinError;
 use MedCare\Services\Backup;
 use MedCare\Services\Billing;
 use MedCare\Services\Payments;
+use MedCare\Services\Pin;
 use MedCare\Services\Products;
 use MedCare\Services\Purchases;
 use MedCare\Services\Returns;
@@ -19,6 +21,7 @@ use MedCare\Store;
 use MedCare\Units;
 use MedCare\Validation;
 use MedCare\ValidationError;
+use MedCare\Web;
 
 if (PHP_SAPI !== 'cli') {
     exit;
@@ -112,7 +115,56 @@ $check('a restore brings the stock back', 8, (int) $store->db()->value('SELECT S
 $check('the data before the restore is kept', 1, count(array_filter(Backup::all(),
     static fn (array $item): bool => $item['kind'] === 'before-restore')));
 
-unset($store);
+// Branches: separate data and staff, single shared admin and PIN
+$palwalDb = $store->db();
+Users::create($palwalDb, $actor, 'palwal_staff', 'palwal-pass', 'STAFF');
+unset($store, $palwalDb);
+
+$jasola = new Store('jasola');
+$jasolaDb = $jasola->db();
+$check('second branch is ready without repeating setup', true, Users::isSetupDone($jasolaDb));
+$check('second branch starts with its own empty products', 0, (int) $jasolaDb->value('SELECT COUNT(*) FROM products'));
+$check('shared admin can log in to second branch', 'ADMIN',
+    Users::authenticate($jasolaDb, 'owner', 'correct-horse')['role'] ?? null);
+$check('palwal staff cannot log in to jasola', null,
+    Users::authenticate($jasolaDb, 'palwal_staff', 'palwal-pass'));
+
+Users::create($jasolaDb, $actor, 'jasola_staff', 'jasola-pass', 'STAFF');
+$palwal = new Store('palwal');
+$check('jasola staff cannot log in to palwal', null,
+    Users::authenticate($palwal->db(), 'jasola_staff', 'jasola-pass'));
+
+// Admin PIN and password changes sync across branches
+Pin::change($jasolaDb, $actor, '4821', '9513');
+$check('old PIN is rejected on palwal after change on jasola', PinError::class,
+    $error(static fn () => Pin::verify($palwal->db(), '4821')));
+Pin::verify($palwal->db(), '9513');
+$ownerIdJasola = (int) $jasolaDb->value("SELECT id FROM users WHERE username = 'owner'");
+Users::update($jasolaDb, $actor, $ownerIdJasola, 'ADMIN', true, 'new-horse-pass');
+unset($palwal);
+$palwal = new Store('palwal');
+$check('updated admin password works on palwal too', 'ADMIN',
+    Users::authenticate($palwal->db(), 'owner', 'new-horse-pass')['role'] ?? null);
+
+// Session isolation: staff stay bound to their branch; admin works on both
+$_SESSION = [];
+$palwalStaff = Users::authenticate($palwal->db(), 'palwal_staff', 'palwal-pass');
+$_SESSION = ['user_id' => $palwalStaff['id'], 'username' => $palwalStaff['username'],
+    'role' => $palwalStaff['role'], 'branch' => 'palwal',
+    'credential' => hash('sha256', $palwalStaff['password_hash'])];
+Web::loadUser($palwal->db(), 'palwal');
+$check('palwal staff session works on palwal', 'palwal_staff', Web::user()['username'] ?? null);
+Web::loadUser($jasolaDb, 'jasola');
+$check('palwal staff session is blocked on jasola', null, Web::user());
+
+$adminJasola = Users::authenticate($jasolaDb, 'owner', 'new-horse-pass');
+$_SESSION = ['user_id' => $adminJasola['id'], 'username' => $adminJasola['username'],
+    'role' => $adminJasola['role'], 'branch' => 'jasola',
+    'credential' => hash('sha256', $adminJasola['password_hash'])];
+Web::loadUser($palwal->db(), 'palwal');
+$check('shared admin session works on palwal too', 'owner', Web::user()['username'] ?? null);
+
+unset($palwal, $jasola, $jasolaDb);
 $files = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($folder, FilesystemIterator::SKIP_DOTS),
     RecursiveIteratorIterator::CHILD_FIRST);
 foreach ($files as $file) {

@@ -1,6 +1,10 @@
-<?php use Portal\Request; ?>
+<?php
+use MedCare\Branches;
+use Portal\Request;
+?>
 <div class="panel">
-  <h1 class="mb-3">MedCare log in</h1>
+  <h1 class="mb-1">MedCare log in</h1>
+  <p class="text-secondary mb-3"><?= e(Branches::label()) ?> pharmacy</p>
   <form method="post" class="row g-3">
     <?= csrf() ?>
     <?= field('username', 'Username', Request::form('username'), ['required' => true, 'width' => 'col-12', 'autofocus' => true,

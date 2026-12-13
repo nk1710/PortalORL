@@ -87,14 +87,34 @@ final class App
     private const PARTS = ['{id}' => '([0-9]{1,15})', '{token}' => '([0-9a-f]{32})', '{name}' => '([a-z-]{1,40})',
         '{file}' => '([a-z0-9.-]{1,80})'];
 
+    private static string $currentPath = '/';
+
+    public static function currentPath(): string
+    {
+        return self::$currentPath;
+    }
+
     public static function handle(string $path): Response
     {
-        $store = new Store();
+        if ($path === '/') {
+            return new Response(view('medcare/branches'));
+        }
+        if (!preg_match('#^/([a-z]+)(/.*)?$#D', $path, $match) || !Branches::exists($match[1])) {
+            return new Response(view('message', [
+                'title' => 'Not found',
+                'message' => 'This page does not exist.',
+            ]), 404);
+        }
+        $branch = $match[1];
+        self::$currentPath = $match[2] ?? '/';
+        Branches::setCurrent($branch);
+
+        $store = new Store($branch);
         Web::startSession();
         // The database is always taken from the store, because a restore replaces it.
-        Web::loadUser($store->db());
+        Web::loadUser($store->db(), $branch);
         try {
-            return self::dispatch($store, $path);
+            return self::dispatch($store, self::$currentPath);
         } catch (HttpError $error) {
             return self::problem($store->db(), $error->status, $error->title, [$error->getMessage()]);
         } catch (NotFoundError $error) {

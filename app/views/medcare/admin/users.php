@@ -1,5 +1,8 @@
-<?php use MedCare\Services\Users; ?>
-<div class="page-head"><h1>Users</h1></div>
+<?php
+use MedCare\Branches;
+use MedCare\Services\Users;
+?>
+<div class="page-head"><h1>Users · <?= e(Branches::label()) ?></h1></div>
 <div class="panel">
   <div class="table-responsive"><table class="table align-middle">
     <thead><tr><th>Username</th><th>Role</th><th>Active</th><th>New password</th><th></th></tr></thead>
@@ -20,7 +23,7 @@
 <form method="post" class="panel">
   <?= csrf() ?>
   <h2>Add user</h2>
-  <p class="text-secondary">STAFF can bill, see medicines, customers and reports. ADMIN can do everything.</p>
+  <p class="text-secondary">STAFF accounts belong only to <?= e(Branches::label()) ?>. ADMIN accounts can log in to both Palwal and Jasola.</p>
   <div class="row g-3 align-items-end">
     <?= field('username', 'Username', '', ['required' => true, 'pattern' => '[A-Za-z0-9._\-]{3,32}', 'title' => '3 to 32 letters, digits, dots, dashes or underscores', 'autocomplete' => 'off', 'autocapitalize' => 'none']) ?>
     <?= field('password', 'Password', '', ['type' => 'password', 'required' => true, 'minlength' => 8, 'maxlength' => 72, 'autocomplete' => 'new-password']) ?>

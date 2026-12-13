@@ -2,6 +2,7 @@
 /** Short functions for the views. Every value goes through e() before it is shown. */
 declare(strict_types=1);
 
+use MedCare\Branches;
 use MedCare\Clock;
 use MedCare\Units;
 use MedCare\Web;
@@ -35,11 +36,18 @@ function asset(string $path): string
     return "/assets/$path?v=" . (is_file($file) ? dechex((int) filemtime($file)) : '0');
 }
 
-/** Address of a MedCare page. Empty parameters are left out. */
+/** Address of a MedCare page in the current branch. Empty parameters are left out. */
 function url(string $path, array $query = []): string
 {
     $query = array_filter($query, static fn ($value): bool => $value !== null && $value !== '');
-    return '/medcare' . ($path === '/' ? '' : $path) . ($query ? '?' . http_build_query($query) : '');
+    return '/medcare/' . Branches::current() . ($path === '/' ? '' : $path)
+        . ($query ? '?' . http_build_query($query) : '');
+}
+
+/** Address of a MedCare page in a specific branch. */
+function branch_url(string $branch, string $path = '/'): string
+{
+    return '/medcare/' . $branch . ($path === '/' ? '' : $path);
 }
 
 function money(?int $paise): string

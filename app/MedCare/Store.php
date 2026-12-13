@@ -4,23 +4,25 @@ declare(strict_types=1);
 namespace MedCare;
 
 use MedCare\Services\Backup;
+use MedCare\Services\CentralAdmin;
 use Portal\Paths;
 use Portal\SetupProblem;
 
 /**
- * The database file of the store.
+ * The database file of one pharmacy branch.
  *
  * Every request holds a shared lock while it uses the file. Replacing the file needs
  * the exclusive lock, so no request can write to a file that is being replaced.
  */
 final class Store
 {
+    public readonly string $branch;
     public readonly string $file;
     private ?Db $db = null;
     /** @var resource */
     private $lock;
 
-    public function __construct()
+    public function __construct(?string $branch = null)
     {
         $missing = array_filter(['pdo_sqlite', 'mbstring', 'zip', 'xmlreader'],
             static fn (string $name): bool => !extension_loaded($name));
@@ -28,7 +30,10 @@ final class Store
             throw new SetupProblem('Please switch on these PHP extensions in the hosting panel: '
                 . implode(', ', $missing));
         }
-        $folder = Paths::folder('medcare');
+        $branch ??= Branches::current();
+        Branches::setCurrent($branch);
+        $this->branch = $branch;
+        $folder = Paths::folder("medcare/$branch");
         $this->file = "$folder/medstore.db";
         $this->lock = fopen("$folder/medstore.lock", 'c');
         flock($this->lock, LOCK_SH);
@@ -45,6 +50,7 @@ final class Store
             }
             $this->db->migrate();
         }
+        CentralAdmin::syncToBranch($this->db, $this->branch);
     }
 
     public function db(): Db
@@ -71,12 +77,12 @@ final class Store
 
     public static function backupFolder(): string
     {
-        return Paths::folder('medcare/backups');
+        return Paths::folder('medcare/' . Branches::current() . '/backups');
     }
 
     /** Excel files waiting for the user to confirm an import. */
     public static function uploadFolder(): string
     {
-        return Paths::folder('medcare/uploads');
+        return Paths::folder('medcare/' . Branches::current() . '/uploads');
     }
 }
