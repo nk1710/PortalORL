@@ -20,8 +20,9 @@ final class Products
     public const BLANK = [
         'name' => '', 'company' => '', 'pack_size' => '', 'mrp' => null, 'purchase_price' => null,
         'selling_price' => null, 'gst_rate' => null, 'schedule_type' => null, 'reorder_level' => null,
-        'hsn_code' => '', 'unit' => 'Unit', 'active' => 1,
+        'hsn_code' => '', 'unit' => 'Unit', 'units_per_pack' => null, 'active' => 1,
     ];
+    public const MAX_UNITS_PER_PACK = 1000;
     private const EXPIRING_DAYS = 30;
     private const PROTECTED = ['mrp', 'purchase_price', 'selling_price', 'gst_rate'];
 
@@ -43,7 +44,8 @@ final class Products
     /**
      * Returns SQL and parameters for the medicine list.
      *
-     * "stock" counts only unexpired batches, because only those can be sold.
+     * "stock" counts only unexpired batches, because only those can be sold. It counts
+     * whole packs; the loose tablets of opened packs are in the columns ending in "_loose".
      * $view is "", "low", "expiring" or "incomplete".
      */
     public static function search(Db $db, string $text = '', string $view = '', bool $activeOnly = false): array
@@ -59,22 +61,31 @@ final class Products
                            AS expiring_stock,
                        COALESCE(SUM(CASE WHEN b.expiry_date IS NULL THEN b.quantity_on_hand END), 0)
                            AS undated_stock,
-                       SUM(b.quantity_on_hand > 0 AND b.purchase_price IS NULL) AS without_cost,
-                       MIN(CASE WHEN b.quantity_on_hand > 0 AND b.expiry_date >= ? THEN b.expiry_date END)
+                       COALESCE(SUM(CASE WHEN b.expiry_date >= ? THEN b.loose_quantity END), 0) AS stock_loose,
+                       COALESCE(SUM(CASE WHEN b.expiry_date < ? THEN b.loose_quantity END), 0)
+                           AS expired_loose,
+                       COALESCE(SUM(CASE WHEN b.expiry_date BETWEEN ? AND ? THEN b.loose_quantity END), 0)
+                           AS expiring_loose,
+                       COALESCE(SUM(CASE WHEN b.expiry_date IS NULL THEN b.loose_quantity END), 0)
+                           AS undated_loose,
+                       SUM((b.quantity_on_hand > 0 OR b.loose_quantity > 0) AND b.purchase_price IS NULL)
+                           AS without_cost,
+                       MIN(CASE WHEN (b.quantity_on_hand > 0 OR b.loose_quantity > 0) AND b.expiry_date >= ? THEN b.expiry_date END)
                            AS next_expiry
                 FROM products p LEFT JOIN batches b ON b.product_id = p.id
                 GROUP BY p.id
             ) WHERE 1 = 1';
-        $params = [Settings::get($db, 'low_stock_level'), $today, $today, $today,
-            Clock::addDays($today, self::EXPIRING_DAYS), $today];
+        $perDate = [$today, $today, $today, Clock::addDays($today, self::EXPIRING_DAYS)];
+        $params = [Settings::get($db, 'low_stock_level'), ...$perDate, ...$perDate, $today];
         if ($text !== '') {
             $sql .= " AND (name LIKE ? ESCAPE '\\' OR company LIKE ? ESCAPE '\\')";
             array_push($params, Db::like($text), Db::like($text));
         }
         $sql .= match ($view) {
             'low' => ' AND active = 1 AND stock <= low_level',
-            'expiring' => ' AND expiring_stock > 0',
-            'incomplete' => ' AND (mrp IS NULL OR purchase_price IS NULL OR undated_stock > 0 OR without_cost > 0)',
+            'expiring' => ' AND (expiring_stock > 0 OR expiring_loose > 0)',
+            'incomplete' => ' AND (mrp IS NULL OR purchase_price IS NULL OR undated_stock > 0 '
+                . 'OR undated_loose > 0 OR without_cost > 0)',
             default => '',
         };
         if ($activeOnly) {
@@ -96,6 +107,26 @@ final class Products
         }
     }
 
+    public static function checkUnitsPerPack(string $name, int $units): void
+    {
+        if ($units < 1 || $units > self::MAX_UNITS_PER_PACK) {
+            throw new ValidationError("$name: tablets per strip must be between 1 and "
+                . self::MAX_UNITS_PER_PACK . '.');
+        }
+    }
+
+    /** Saves the tablets per strip that were asked for while billing. A known number is kept. */
+    public static function learnUnitsPerPack(Db $db, Actor $actor, int $id, int $units): void
+    {
+        $product = self::get($db, $id);
+        if ($product['units_per_pack'] === null) {
+            self::checkUnitsPerPack($product['name'], $units);
+            $db->update('products', $id, ['units_per_pack' => $units]);
+            Audit::record($db, $actor, 'UPDATE', 'product', $id,
+                ['medicine' => $product['name'], 'units_per_pack' => ''], ['units_per_pack' => $units]);
+        }
+    }
+
     private static function checkUnique(Db $db, array $data, int $id = 0): void
     {
         if ($db->row('SELECT 1 FROM products WHERE name = ? AND company = ? AND pack_size = ? AND id <> ?',
@@ -108,6 +139,9 @@ final class Products
     public static function insert(Db $db, array $data): int
     {
         self::checkPrices($data);
+        if ($data['units_per_pack'] !== null) {
+            self::checkUnitsPerPack($data['name'], $data['units_per_pack']);
+        }
         self::checkUnique($db, $data);
         return $db->insert('products', $data + ['created_at' => Clock::timestamp()]);
     }
@@ -167,6 +201,9 @@ final class Products
                                   string $reason = '', bool $updateBatches = false): bool
     {
         self::checkPrices($data);
+        if ($data['units_per_pack'] !== null) {
+            self::checkUnitsPerPack($data['name'], $data['units_per_pack']);
+        }
         $protected = array_flip(self::PROTECTED);
         [, $new] = self::changes(self::get($db, $id), $data);
         $authorised = (bool) array_intersect_key($new, $protected);
@@ -193,12 +230,12 @@ final class Products
             self::writeChanges($db, $id, $new);
             $logged = self::readable($new);
             if ($updateBatches && $costChanges) {
-                $db->run('UPDATE batches SET purchase_price = ? WHERE product_id = ? AND quantity_on_hand > 0',
-                    [$data['purchase_price'], $id]);
+                $db->run('UPDATE batches SET purchase_price = ? WHERE product_id = ? '
+                    . 'AND (quantity_on_hand > 0 OR loose_quantity > 0)', [$data['purchase_price'], $id]);
             }
             if ($updateBatches && $salePricesChange) {
                 $db->run('UPDATE batches SET mrp = NULL, selling_price = NULL '
-                    . 'WHERE product_id = ? AND quantity_on_hand > 0', [$id]);
+                    . 'WHERE product_id = ? AND (quantity_on_hand > 0 OR loose_quantity > 0)', [$id]);
             }
             if ($updateBatches && ($salePricesChange || $costChanges)) {
                 $logged['applied_to_stock'] = 'yes';

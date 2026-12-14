@@ -67,7 +67,7 @@ final class Reports
                 ['gst_rate', 'Tax Rate', 'rate'], ['sgst_rate', 'SGST', 'rate'], ['cgst_rate', 'CGST', 'rate'],
                 ['igst_rate', 'IGST', 'rate'], ['mrp', 'MRP', 'money'], ['quantity', 'Quantity', 'number'],
                 ['sale_value', 'Total Sale Value', 'money', true], ['purchase_price', 'Purchase Rate', 'money'],
-                ['purchase_value', 'Total Purchase Value', 'money', true],
+                ['purchase_value', 'Total Purchase Value', 'money', true], ['loose', 'Loose Tablets', 'number'],
             ], ['uses_dates' => false, 'label_key' => 'quantity',
                 'note' => 'Current stock per batch, including expired stock. Total Sale Value is at MRP.']),
             'sales-by-day' => self::report('Sales by day', self::salesBy(10),
@@ -75,19 +75,23 @@ final class Reports
             'sales-by-month' => self::report('Sales by month', self::salesBy(7),
                 [['period', 'Month'], ...self::PERIOD], ['chart' => true, 'note' => self::PROFIT_NOTE]),
             'sales-by-item' => self::report('Sales by item', self::salesByItem(...), [...self::MEDICINE,
-                ['quantity', 'Quantity', 'number', true], ['net_sales', 'Net sales', 'money', true],
+                ['quantity', 'Quantity', 'number', true], ['loose', 'Loose tablets', 'number', true],
+                ['net_sales', 'Net sales', 'money', true],
                 ['gst', 'GST included', 'money', true]]),
             'profit' => self::report('Profit and margin', self::profit(...), [...self::MEDICINE,
-                ['quantity', 'Quantity', 'number', true], ['net_sales', 'Net sales', 'money', true],
+                ['quantity', 'Quantity', 'number', true], ['loose', 'Loose tablets', 'number', true],
+                ['net_sales', 'Net sales', 'money', true],
                 ['cost', 'Cost', 'money', true], ['profit', 'Profit', 'money', true],
                 ['margin', 'Margin %', 'percent']], ['note' => self::PROFIT_NOTE]),
             'expiry' => self::report('Expiry', self::expiry(...), [...self::MEDICINE,
                 ['batch_no', 'Batch no.'], ['expiry_date', 'Expiry', 'date'], ['status', 'Status'],
-                ['quantity', 'Quantity', 'number', true], ...self::VALUES],
+                ['quantity', 'Quantity', 'number', true], ['loose', 'Loose tablets', 'number', true],
+                ...self::VALUES],
                 ['uses_dates' => false, 'note' => 'Batches with stock that are expired or expire within '
                     . self::EXPIRY_DAYS . ' days.']),
             'stock-valuation' => self::report('Stock valuation', self::valuation(...), [...self::MEDICINE,
-                ['quantity', 'Quantity', 'number', true], ['expired', 'Of which expired', 'number', true],
+                ['quantity', 'Quantity', 'number', true], ['loose', 'Loose tablets', 'number', true],
+                ['expired', 'Of which expired', 'number', true], ['expired_loose', 'Loose expired', 'number', true],
                 ...self::VALUES], ['uses_dates' => false,
                     'note' => 'The values include expired stock not yet written off. '
                         . 'Medicines without a price are not part of the value.']),
@@ -153,12 +157,12 @@ final class Reports
     public static function salesByItem(Db $db, string $start, string $end): array
     {
         $rows = $db->all('
-            SELECT p.name, p.company, SUM(s.quantity) AS quantity, SUM(s.amount) AS net_sales,
+            SELECT p.name, p.company, SUM(s.quantity) AS quantity, SUM(s.loose) AS loose, SUM(s.amount) AS net_sales,
                    SUM(s.gst_amount) AS gst, SUM(s.cost) AS cost, SUM(s.amount - s.cost) AS profit
             FROM sales_lines s JOIN batches b ON b.id = s.batch_id
             JOIN products p ON p.id = b.product_id
             WHERE s.happened_at >= ? AND s.happened_at < ?
-            GROUP BY p.id ORDER BY quantity DESC, net_sales DESC, p.name', self::period($start, $end));
+            GROUP BY p.id ORDER BY SUM(s.packs) DESC, net_sales DESC, p.name', self::period($start, $end));
         // cost + profit leaves out sales whose purchase price is not known.
         return array_map(static fn (array $row): array => $row + ['margin' => Units::marginPercent(
             (int) $row['cost'] + (int) $row['profit'], $row['cost'])], $rows);
@@ -176,11 +180,10 @@ final class Reports
         $today = Clock::today();
         $rows = $db->all('
             SELECT p.name, p.company, b.batch_no, b.expiry_date, b.quantity_on_hand AS quantity,
-                   b.quantity_on_hand * b.purchase_price AS cost_value,
-                   b.quantity_on_hand * v.mrp AS mrp_value
+                   b.loose_quantity AS loose, v.cost_value, v.mrp_value
             FROM batches b JOIN products p ON p.id = b.product_id
-            JOIN batch_prices v ON v.batch_id = b.id
-            WHERE b.quantity_on_hand > 0 AND b.expiry_date <= ?
+            JOIN batch_values v ON v.batch_id = b.id
+            WHERE (b.quantity_on_hand > 0 OR b.loose_quantity > 0) AND b.expiry_date <= ?
             ORDER BY b.expiry_date, p.name', [Clock::addDays($today, self::EXPIRY_DAYS)]);
         return array_map(static function (array $row) use ($today): array {
             $days = Clock::daysBetween($today, $row['expiry_date']);
@@ -191,20 +194,22 @@ final class Reports
     private static function valuation(Db $db): array
     {
         return $db->all('
-            SELECT p.name, p.company, SUM(b.quantity_on_hand) AS quantity,
+            SELECT p.name, p.company, SUM(b.quantity_on_hand) AS quantity, SUM(b.loose_quantity) AS loose,
                    SUM(CASE WHEN b.expiry_date < ? THEN b.quantity_on_hand ELSE 0 END) AS expired,
-                   SUM(b.quantity_on_hand * b.purchase_price) AS cost_value,
-                   SUM(b.quantity_on_hand * v.mrp) AS mrp_value
+                   SUM(CASE WHEN b.expiry_date < ? THEN b.loose_quantity ELSE 0 END) AS expired_loose,
+                   SUM(v.cost_value) AS cost_value, SUM(v.mrp_value) AS mrp_value
             FROM batches b JOIN products p ON p.id = b.product_id
-            JOIN batch_prices v ON v.batch_id = b.id
-            WHERE b.quantity_on_hand > 0 GROUP BY p.id ORDER BY p.name, p.company', [Clock::today()]);
+            JOIN batch_values v ON v.batch_id = b.id
+            WHERE b.quantity_on_hand > 0 OR b.loose_quantity > 0
+            GROUP BY p.id ORDER BY p.name, p.company', [Clock::today(), Clock::today()]);
     }
 
     /** Cost of expired stock that was written off in the period. */
     public static function writeOffCost(Db $db, string $start, string $end): int
     {
-        return (int) $db->value('SELECT COALESCE(SUM(-l.quantity * b.purchase_price), 0) FROM stock_ledger l '
-            . "JOIN batches b ON b.id = l.batch_id WHERE l.movement_type = 'EXPIRY_WRITE_OFF' "
+        return (int) $db->value('SELECT ROUND(COALESCE(SUM(-l.quantity * b.purchase_price '
+            . '- COALESCE(1.0 * l.loose * b.purchase_price / p.units_per_pack, 0)), 0)) FROM stock_ledger l '
+            . "JOIN batches b ON b.id = l.batch_id JOIN products p ON p.id = b.product_id WHERE l.movement_type = 'EXPIRY_WRITE_OFF' "
             . 'AND l.created_at >= ? AND l.created_at < ?', self::period($start, $end));
     }
 

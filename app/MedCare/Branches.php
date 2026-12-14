@@ -11,7 +11,8 @@ final class Branches
     /** @var array<string, string> */
     public const ALL = [
         'palwal' => 'Palwal',
-        'jasola' => 'Jasola',
+        'arjunnagar' => 'Arjun Nagar',
+        'crpark' => 'CR Park',
     ];
 
     private static string $current = self::DEFAULT;

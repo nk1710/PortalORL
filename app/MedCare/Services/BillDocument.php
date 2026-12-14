@@ -187,7 +187,7 @@ final class BillDocument
         $drawTableHeader();
 
         foreach ($items as $item) {
-            $nameLines = self::wrapText((string) $item['product_name'], $cols[0][1] - 8, 8);
+            $nameLines = self::wrapText((string) $item['label'], $cols[0][1] - 8, 8);
             $rowHeight = max(16, count($nameLines) * 10 + 6);
             if ($y - $rowHeight < self::MARGIN + 20) {
                 $newPage();
@@ -204,10 +204,10 @@ final class BillDocument
                     (string) $item['batch_no'],
                     Clock::displayDate($item['expiry_date']),
                     (string) $item['quantity'],
-                    Units::rupees($item['mrp']),
-                    Units::rupees($item['rate']),
+                    Units::rupees($item['shown_mrp']),
+                    Units::rupees($item['shown_rate']),
                     Units::formatRate($item['gst_rate']) . '%',
-                    Units::rupees($item['quantity'] * $item['rate']),
+                    Units::rupees($item['gross']),
                     '-' . Units::rupees($item['discount']),
                     Units::rupees($item['amount']),
                 ]
@@ -217,8 +217,8 @@ final class BillDocument
                     (string) $item['batch_no'],
                     Clock::displayDate($item['expiry_date']),
                     (string) $item['quantity'],
-                    Units::rupees($item['mrp']),
-                    Units::rupees($item['rate']),
+                    Units::rupees($item['shown_mrp']),
+                    Units::rupees($item['shown_rate']),
                     Units::formatRate($item['gst_rate']) . '%',
                     Units::rupees($item['amount']),
                 ];
@@ -519,14 +519,14 @@ final class BillDocument
         foreach ($items as $item) {
             $row = $hasDiscount
                 ? [
-                    $item['product_name'], $item['hsn_code'], $item['batch_no'], Clock::displayDate($item['expiry_date']),
-                    (string) $item['quantity'], Units::rupees($item['mrp']), Units::rupees($item['rate']),
-                    Units::formatRate($item['gst_rate']) . '%', Units::rupees($item['quantity'] * $item['rate']),
+                    $item['label'], $item['hsn_code'], $item['batch_no'], Clock::displayDate($item['expiry_date']),
+                    (string) $item['quantity'], Units::rupees($item['shown_mrp']), Units::rupees($item['shown_rate']),
+                    Units::formatRate($item['gst_rate']) . '%', Units::rupees($item['gross']),
                     '-' . Units::rupees($item['discount']), Units::rupees($item['amount']),
                 ]
                 : [
-                    $item['product_name'], $item['hsn_code'], $item['batch_no'], Clock::displayDate($item['expiry_date']),
-                    (string) $item['quantity'], Units::rupees($item['mrp']), Units::rupees($item['rate']),
+                    $item['label'], $item['hsn_code'], $item['batch_no'], Clock::displayDate($item['expiry_date']),
+                    (string) $item['quantity'], Units::rupees($item['shown_mrp']), Units::rupees($item['shown_rate']),
                     Units::formatRate($item['gst_rate']) . '%', Units::rupees($item['amount']),
                 ];
             $itemRows[] = $row;

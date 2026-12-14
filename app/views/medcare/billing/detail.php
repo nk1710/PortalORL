@@ -41,9 +41,9 @@ $isCredit = $bill['payment_mode'] === Billing::CREDIT;
     <thead><tr><th>Medicine</th><th>HSN</th><th>Batch</th><th>Expiry</th><th class="num">Qty</th><th class="num">MRP</th><th class="num">Rate</th>
       <th class="num">GST</th><th class="num"><?= $hasDiscount ? 'Price' : 'Amount' ?></th>
       <?php if ($hasDiscount): ?><th class="num">Discount</th><th class="num">After discount</th><?php endif ?></tr></thead>
-    <?php foreach ($items as $item): ?><tr><td><?= e($item['product_name']) ?></td><td><?= e($item['hsn_code']) ?></td><td><?= e($item['batch_no']) ?></td><td class="text-nowrap"><?= show_date($item['expiry_date']) ?></td>
-      <td class="num"><?= $item['quantity'] ?></td><td class="num"><?= rupees($item['mrp']) ?></td><td class="num"><?= rupees($item['rate']) ?></td>
-      <td class="num"><?= rate($item['gst_rate']) ?>%</td><td class="num"><?= rupees($item['quantity'] * $item['rate']) ?></td>
+    <?php foreach ($items as $item): ?><tr><td><?= e($item['label']) ?></td><td><?= e($item['hsn_code']) ?></td><td><?= e($item['batch_no']) ?></td><td class="text-nowrap"><?= show_date($item['expiry_date']) ?></td>
+      <td class="num"><?= $item['quantity'] ?></td><td class="num"><?= rupees($item['shown_mrp']) ?></td><td class="num"><?= rupees($item['shown_rate']) ?></td>
+      <td class="num"><?= rate($item['gst_rate']) ?>%</td><td class="num"><?= rupees($item['gross']) ?></td>
       <?php if ($hasDiscount): ?><td class="num">-<?= rupees($item['discount']) ?></td><td class="num"><?= rupees($item['amount']) ?></td><?php endif ?></tr><?php endforeach ?>
   </table></div>
   <div class="slip-totals">
@@ -94,7 +94,7 @@ $isCredit = $bill['payment_mode'] === Billing::CREDIT;
   <h2>Returns</h2>
   <div class="table-responsive"><table class="table">
     <thead><tr><th>Date</th><th>Medicine</th><th>Batch</th><th class="num">Quantity</th><th class="num">Refund</th><th>Reason</th></tr></thead>
-    <?php foreach ($returns as $item): ?><tr><td><?= show_datetime($item['created_at']) ?></td><td><?= e($item['product_name']) ?></td><td><?= e($item['batch_no']) ?></td>
+    <?php foreach ($returns as $item): ?><tr><td><?= show_datetime($item['created_at']) ?></td><td><?= e($item['product_name'] . ($item['pack_units'] > 1 ? ' (loose)' : '')) ?></td><td><?= e($item['batch_no']) ?></td>
       <td class="num"><?= $item['quantity'] ?></td><td class="num"><?= money($item['amount']) ?></td><td><?= e($item['reason']) ?></td></tr><?php endforeach ?>
   </table></div>
 </div>

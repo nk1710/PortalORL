@@ -15,24 +15,39 @@ final class Stock
 {
     public const MAX_BATCH_NO_LENGTH = 50;
 
-    /** Records one stock movement. A database trigger updates quantity_on_hand. */
+    /**
+     * Records one stock movement: whole packs and loose tablets of opened packs.
+     * A database trigger updates quantity_on_hand and loose_quantity.
+     */
     public static function move(Db $db, Actor $actor, int $batchId, string $type, int $quantity,
-                                string $reference = ''): void
+                                string $reference = '', int $loose = 0): void
     {
+        if (!$quantity && !$loose) {
+            return;
+        }
         try {
             $db->insert('stock_ledger', ['batch_id' => $batchId, 'movement_type' => $type, 'quantity' => $quantity,
-                'reference' => $reference, 'created_at' => Clock::timestamp(), 'created_by' => $actor->id]);
+                'loose' => $loose, 'reference' => $reference, 'created_at' => Clock::timestamp(), 'created_by' => $actor->id]);
         } catch (\PDOException $error) {
-            if (str_contains($error->getMessage(), 'quantity_on_hand')) {
+            if (preg_match('/quantity_on_hand|loose_quantity/', $error->getMessage())) {
                 throw new ValidationError('There is not enough stock in this batch.');
             }
             throw $error;
         }
     }
 
+    /** Sells loose tablets: first those of opened packs, then from newly opened packs. */
+    public static function sellLoose(Db $db, Actor $actor, int $batchId, int $tablets, int $packUnits,
+                                     string $reference): void
+    {
+        $missing = max(0, $tablets - self::getBatch($db, $batchId)['loose_quantity']);
+        $opened = intdiv($missing + $packUnits - 1, $packUnits);
+        self::move($db, $actor, $batchId, 'SALE', -$opened, $reference, $opened * $packUnits - $tablets);
+    }
+
     public static function getBatch(Db $db, int $id): array
     {
-        return $db->row('SELECT b.*, p.name AS product_name FROM batches b '
+        return $db->row('SELECT b.*, p.name AS product_name, p.units_per_pack FROM batches b '
             . 'JOIN products p ON p.id = b.product_id WHERE b.id = ?', [$id])
             ?? throw new NotFoundError('Batch not found.');
     }
@@ -55,9 +70,13 @@ final class Stock
             $batchId = $batch['id'];
             $onHand = $batch['quantity_on_hand'];
             $cost = $batch['purchase_price'] ?: $purchasePrice;
-            if ($batch['purchase_price'] && $purchasePrice && $onHand + $quantity > 0) {
-                $cost = Units::divideHalfUp($batch['purchase_price'] * $onHand + $purchasePrice * $quantity,
-                    $onHand + $quantity);
+            // Weighted by tablets when the pack size is known, so that loose ones count too.
+            $units = $db->value('SELECT units_per_pack FROM products WHERE id = ?', [$productId]);
+            $old = $units ? $onHand * $units + $batch['loose_quantity'] : $onHand;
+            $added = $quantity * ($units ?? 1);
+            if ($batch['purchase_price'] && $purchasePrice && $old + $added > 0) {
+                $cost = Units::divideHalfUp($batch['purchase_price'] * $old + $purchasePrice * $added,
+                    $old + $added);
             }
             $db->update('batches', $batchId, ['purchase_price' => $cost, 'vendor' => $vendor ?: $batch['vendor'],
                 'expiry_date' => $batch['expiry_date'] ?: $expiryDate]);
@@ -65,28 +84,29 @@ final class Stock
             $batchId = $db->insert('batches', ['product_id' => $productId, 'batch_no' => $batchNo,
                 'expiry_date' => $expiryDate, 'purchase_price' => $purchasePrice, 'vendor' => $vendor]);
         }
-        if ($quantity) {
-            self::move($db, $actor, $batchId, $type, $quantity, $reference);
-        }
+        self::move($db, $actor, $batchId, $type, $quantity, $reference);
         return $batchId;
     }
 
-    /** Corrects the stock of a batch to a counted quantity. */
+    /** Corrects the stock of a batch to a counted quantity. Null keeps the loose tablets. */
     public static function adjust(Db $db, Actor $actor, int $batchId, int $newQuantity, string $pin,
-                                  string $reason): void
+                                  string $reason, ?int $newLoose = null): void
     {
         $reason = Audit::requireReason($reason);
         Pin::verify($db, $pin);
-        $db->transaction(static function () use ($db, $actor, $batchId, $newQuantity, $reason): void {
+        $db->transaction(static function () use ($db, $actor, $batchId, $newQuantity, $newLoose, $reason): void {
             $batch = self::getBatch($db, $batchId);
             $difference = $newQuantity - $batch['quantity_on_hand'];
-            if (!$difference) {
+            $newLoose ??= $batch['loose_quantity'];
+            $looseDifference = $newLoose - $batch['loose_quantity'];
+            if (!$difference && !$looseDifference) {
                 throw new ValidationError('The new quantity is the same as the current stock.');
             }
-            self::move($db, $actor, $batchId, 'ADJUSTMENT', $difference, $reason);
+            self::move($db, $actor, $batchId, 'ADJUSTMENT', $difference, $reason, $looseDifference);
             Audit::record($db, $actor, 'STOCK_ADJUSTMENT', 'batch', $batchId,
-                self::label($batch) + ['quantity' => $batch['quantity_on_hand']],
-                ['quantity' => $newQuantity], $reason);
+                self::label($batch)
+                    + ['quantity' => Units::stockText($batch['quantity_on_hand'], $batch['loose_quantity'])],
+                ['quantity' => Units::stockText($newQuantity, $newLoose)], $reason);
         });
     }
 
@@ -121,7 +141,8 @@ final class Stock
     public static function nextBatch(Db $db, int $productId): ?array
     {
         foreach (self::batchesOf($db, $productId) as $batch) {
-            if ($batch['quantity_on_hand'] > 0 && ($batch['expiry_date'] ?? '') >= Clock::today()) {
+            if (($batch['quantity_on_hand'] > 0 || $batch['loose_quantity'] > 0)
+                    && ($batch['expiry_date'] ?? '') >= Clock::today()) {
                 return $batch;
             }
         }
@@ -132,7 +153,7 @@ final class Stock
     public static function keepPrices(Db $db, int $productId, ?int $mrp, ?int $sellingPrice): void
     {
         $db->run('UPDATE batches SET mrp = ?, selling_price = ? WHERE product_id = ? '
-            . 'AND quantity_on_hand > 0 AND mrp IS NULL AND selling_price IS NULL',
+            . 'AND (quantity_on_hand > 0 OR loose_quantity > 0) AND mrp IS NULL AND selling_price IS NULL',
             [$mrp, $sellingPrice, $productId]);
     }
 
@@ -177,9 +198,9 @@ final class Stock
     /** Batches past their expiry date that still have stock. */
     public static function expired(Db $db): array
     {
-        return $db->all('SELECT b.*, p.name AS product_name, p.company FROM batches b '
-            . 'JOIN products p ON p.id = b.product_id '
-            . 'WHERE b.expiry_date < ? AND b.quantity_on_hand > 0 ORDER BY b.expiry_date, p.name',
+        return $db->all('SELECT b.*, p.name AS product_name, p.company, v.cost_value FROM batches b '
+            . 'JOIN products p ON p.id = b.product_id JOIN batch_values v ON v.batch_id = b.id '
+            . 'WHERE b.expiry_date < ? AND (b.quantity_on_hand > 0 OR b.loose_quantity > 0) ORDER BY b.expiry_date, p.name',
             [Clock::today()]);
     }
 
@@ -197,9 +218,12 @@ final class Stock
             foreach ($batchIds as $id) {
                 $batch = $expired[$id]
                     ?? throw new ValidationError('A selected batch is not expired or has no stock.');
-                self::move($db, $actor, $id, 'EXPIRY_WRITE_OFF', -$batch['quantity_on_hand'], $reason);
+                self::move($db, $actor, $id, 'EXPIRY_WRITE_OFF', -$batch['quantity_on_hand'], $reason,
+                    -$batch['loose_quantity']);
                 Audit::record($db, $actor, 'EXPIRY_WRITE_OFF', 'batch', $id,
-                    self::label($batch) + ['quantity' => $batch['quantity_on_hand']], ['quantity' => 0], $reason);
+                    self::label($batch)
+                        + ['quantity' => Units::stockText($batch['quantity_on_hand'], $batch['loose_quantity'])],
+                    ['quantity' => 0], $reason);
             }
         });
         return count($batchIds);

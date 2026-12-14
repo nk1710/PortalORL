@@ -21,6 +21,6 @@ $others = array_map(ImportRows::label(...), array_diff(array_keys(ImportRows::FI
       Stock without any price or without an expiry date cannot be sold until that is filled in.</li>
     <li>Quantity is the stock you have now. If a batch already exists, its stock is corrected to this number,
       so importing the same file twice does not double the stock.</li>
-    <li>“90183990 (2.5%+2.5%)” is read as HSN and 5% GST, and “13 + {3}” as 13 full packs and 3 loose units.</li>
+    <li>“90183990 (2.5%+2.5%)” is read as HSN and 5% GST, and “13 + {3}” as 13 full packs and 3 loose tablets.</li>
   </ul>
 </div>

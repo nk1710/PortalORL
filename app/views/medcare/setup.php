@@ -4,7 +4,7 @@ use Portal\Request;
 ?>
 <div class="panel">
   <h1 class="mb-1">Welcome · <?= e(Branches::label()) ?></h1>
-  <p class="text-secondary">Create the shared admin account and admin PIN (used across Palwal and Jasola).</p>
+  <p class="text-secondary">Create the shared admin account and admin PIN (used across all branches).</p>
   <form method="post" class="row g-3">
     <?= csrf() ?>
     <?php if ($needs_key): ?>

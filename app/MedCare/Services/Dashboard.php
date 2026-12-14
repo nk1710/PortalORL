@@ -16,7 +16,7 @@ final class Dashboard
     {
         $today = Clock::today();
         $items = array_filter(Reports::salesByItem($db, Clock::addDays($today, 1 - self::TOP_DAYS), $today),
-            static fn (array $item): bool => $item['quantity'] > 0);
+            static fn (array $item): bool => $item['quantity'] > 0 || $item['loose'] > 0);
         return [
             'today' => Reports::summary($db, $today, $today),
             'low' => self::count($db, 'low'),

@@ -43,8 +43,10 @@ final class Medicines
             $batch = Stock::nextBatch($db, $row['id']);
             $price = $batch ? $batch['rate'] : ($row['selling_price'] ?: $row['mrp']);
             $result[] = array_intersect_key($row, array_flip(
-                ['id', 'name', 'company', 'pack_size', 'stock', 'schedule_type']))
-                + ['price' => Units::rupees($price), 'purchase_price' => Units::rupees($row['purchase_price'])];
+                ['id', 'name', 'company', 'pack_size', 'stock', 'stock_loose', 'schedule_type',
+                    'units_per_pack']))
+                + ['units_guess' => Units::guessPackUnits($row['pack_size']), 'price' => Units::rupees($price),
+                     'purchase_price' => Units::rupees($row['purchase_price'])];
         }
         return Response::json($result);
     }
@@ -64,6 +66,7 @@ final class Medicines
             'reorder_level' => $form->int('reorder_level', 'Low stock level', false),
             'hsn_code' => $form->parsed('hsn_code', 'HSN code', Validation::hsn(...), false) ?? '',
             'unit' => $form->text('unit', 'Unit', maxLength: 20) ?: 'Unit',
+            'units_per_pack' => $form->int('units_per_pack', 'Tablets per strip', false, 1),
             'active' => (int) Request::has('active'),
         ];
         try {
@@ -113,7 +116,7 @@ final class Medicines
             }
         }
         $own = array_filter(Stock::batchesOf($db, $id), static fn (array $batch): bool
-            => $batch['quantity_on_hand'] && ($batch['mrp'] || $batch['selling_price']));
+            => ($batch['quantity_on_hand'] || $batch['loose_quantity']) && ($batch['mrp'] || $batch['selling_price']));
         return Web::page($db, 'medicines/form', 'Edit medicine',
             ['product' => $product, 'own_prices' => count($own), 'schedules' => Schedules::names($db)]);
     }
@@ -136,9 +139,10 @@ final class Medicines
             try {
                 $form = new FormReader();
                 $quantity = $form->int('quantity', 'Counted quantity');
+                $loose = $form->int('loose', 'Counted loose tablets', false);
                 $form->check();
                 Stock::adjust($db, Web::actor(), $batchId, $quantity, Request::form('admin_pin'),
-                    Request::form('reason'));
+                    Request::form('reason'), $loose);
                 Web::flash('Stock corrected.');
                 return Web::redirect("/medicines/{$batch['product_id']}");
             } catch (AppError $error) {

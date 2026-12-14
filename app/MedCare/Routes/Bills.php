@@ -47,7 +47,9 @@ final class Bills
         foreach (Web::jsonLines($data) as $item) {
             $line = new FormReader($item);
             $lines[] = ['product_id' => $line->int('product_id', 'Medicine', minimum: 1),
-                'quantity' => $line->int('quantity', 'Quantity', minimum: 1)];
+                'quantity' => $line->int('quantity', 'Strips', false) ?? 0,
+                'loose' => $line->int('loose', 'Tablets', false) ?? 0,
+                'units_per_pack' => $line->int('units_per_pack', 'Tablets in 1 strip', false, 1)];
             array_push($form->errors, ...$line->errors);
         }
         $discount = $form->choice('discount_type', 'Discount type', ['amount', 'percent']) === 'percent'
@@ -68,7 +70,7 @@ final class Bills
         $items = array_map(static fn (array $item): array => [
             'product_id' => $item['product_id'], 'batch_no' => $item['batch_no'],
             'expiry_date' => Clock::displayDate($item['expiry_date']), 'quantity' => $item['quantity'],
-            'amount' => Units::rupees($item['quantity'] * $item['rate']),
+            'is_loose' => $item['pack_units'] > 1, 'amount' => Units::rupees(Billing::gross($item)),
         ], $draft['items']);
         $result = ['items' => $items, 'needs_prescription' => (bool) $draft['needs_prescription']];
         foreach (['subtotal', 'discount', 'gst_total', 'round_off', 'total'] as $key) {
@@ -182,7 +184,7 @@ final class Bills
                 $form = new FormReader();
                 $quantities = [];
                 foreach ($items as $item) {
-                    $quantities[$item['id']] = $form->int("quantity-{$item['id']}", $item['product_name'], false) ?? 0;
+                    $quantities[$item['id']] = $form->int("quantity-{$item['id']}", $item['label'], false) ?? 0;
                 }
                 $form->check();
                 $cash = Returns::record($db, Web::actor(), $id, $quantities, Request::form('admin_pin'),

@@ -284,7 +284,8 @@ final class ImportRows
             $warnings[] = 'Already expired: added as expired stock, which cannot be sold.';
         }
         if ($row['loose_quantity']) {
-            $warnings[] = "{$row['loose_quantity']} loose units are only noted. Full packs can be sold.";
+            $warnings[] = "{$row['loose_quantity']} loose units: they can be sold "
+                . 'once the number of tablets per strip is filled in.';
         }
         return $warnings;
     }
