@@ -44,7 +44,7 @@ $isCredit = $bill['payment_mode'] === Billing::CREDIT;
   <img class="slip-art" src="<?= asset("img/$brand/header.jpg") ?>" alt="<?= e(Branches::company()) ?>">
   <div class="slip-body">
   <div class="slip-date"><?= show_datetime($bill['bill_date']) ?></div>
-  <h2 class="slip-title">TAX INVOICE<?= $bill['cancelled_at'] ? ' - CANCELLED' : '' ?></h2>
+  <h2 class="slip-title">TAX INVOICE<?= $returned['status'] ? ' - ' . e($returned['status']) : '' ?></h2>
   <div class="slip-head">
     <div>
       <div>Customer: <strong><?= e($bill['customer_name'] ?: 'Walk-in') ?></strong></div>
@@ -92,6 +92,17 @@ $isCredit = $bill['payment_mode'] === Billing::CREDIT;
     </div>
   </div>
   <div class="small text-secondary mt-2">Prices include GST.</div>
+  <?php if ($returned['lines']): ?>
+  <h2 class="mt-4">Returned medicines</h2>
+  <div class="table-responsive"><table class="table table-sm">
+    <thead><tr><th>Date</th><th>Medicine</th><th>Batch</th><th class="num">Qty returned</th><th class="num">Amount</th></tr></thead>
+    <?php foreach ($returned['lines'] as $item): ?><tr><td class="text-nowrap"><?= show_date($item['created_at']) ?></td><td><?= e($item['label']) ?></td><td><?= e($item['batch_no']) ?></td>
+      <td class="num"><?= $item['quantity'] ?></td><td class="num"><?= rupees($item['amount']) ?></td></tr><?php endforeach ?>
+  </table></div>
+  <div class="slip-totals"><div></div><div>
+    <?php foreach ($returned['totals'] as $index => [$label, $amount]): ?><div class="d-flex justify-content-between<?= $index === 1 ? ' fw-semibold' : '' ?>"><span><?= e($label) ?></span><span class="num"><?= money($amount) ?></span></div><?php endforeach ?>
+  </div></div>
+  <?php endif ?>
   </div>
   <div class="slip-contact">
     <?php if ($store['store_address']): ?><div><img src="<?= asset("img/$brand/pin.jpg") ?>" alt="Address"><?= e($store['store_address']) ?></div><?php endif ?>
@@ -120,7 +131,7 @@ $isCredit = $bill['payment_mode'] === Billing::CREDIT;
 <?php endif ?>
 <?php if ($returns): ?>
 <div class="panel no-print">
-  <h2>Returns</h2>
+  <h2>Return details</h2>
   <div class="table-responsive"><table class="table">
     <thead><tr><th>Date</th><th>Medicine</th><th>Batch</th><th class="num">Quantity</th><th class="num">Refund</th><th>Money back by</th><th>Reason</th></tr></thead>
     <?php foreach ($returns as $item): ?><tr><td><?= show_datetime($item['created_at']) ?></td><td><?= e($item['product_name'] . ($item['pack_units'] > 1 ? ' (loose)' : '')) ?></td><td><?= e($item['batch_no']) ?></td>

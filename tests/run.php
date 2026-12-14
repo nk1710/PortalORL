@@ -307,6 +307,33 @@ if ($zipOk) {
 }
 $check('bill Word document contains valid XML with medicine name', true,
     $zipOk && str_contains($docXml, 'Paracetamol') && str_contains($docXml, $doc['bill']['bill_no']));
+// A bill also says what came back
+$returnDoc = static function (array $lines, int $quantity) use ($doc, $folder): array {
+    $bill = ['total' => 20000, 'cancelled_at' => null] + $doc['bill'];
+    $document = ['bill' => $bill, 'returns' => Returns::summary($bill, [['quantity' => $quantity]], $lines)] + $doc;
+    BillDocument::writePdf($document, "$folder/returned.pdf");
+    BillDocument::writeWord($document, "$folder/returned.docx");
+    $zip = new ZipArchive();
+    $zip->open("$folder/returned.docx");
+    $word = (string) $zip->getFromName('word/document.xml');
+    $zip->close();
+    $pdf = (string) file_get_contents("$folder/returned.pdf");
+    return [$document['returns'], array_map(static fn (string $text): array => [
+        $text !== '' && str_contains($pdf, $text), $text !== '' && str_contains($word, $text)], ['Returned medicines', $document['returns']['status'], 'Zinc']), $pdf, $word];
+};
+$line = ['id' => 1, 'created_at' => '2026-12-14 10:00:00', 'refund_total' => 9000, 'cash_refund' => 9000,
+    'refund_mode' => 'UPI', 'product_name' => 'Zinc', 'pack_units' => 1, 'batch_no' => 'Z1', 'quantity' => 1, 'amount' => 4525];
+[$summary, $found, , $word] = $returnDoc([$line, ['amount' => 4500] + $line], 5);
+$check('the refund of a return with two medicines counts once', [['Returned (rounded)', -9000],
+    ['Bill total after return', 11000], ['Money given back by UPI', 9000]], $summary['totals']);
+$check('PDF and Word show a part return', ['PARTLY RETURNED', array_fill(0, 3, [true, true]), true],
+    [$summary['status'], $found, simplexml_load_string($word) !== false]);
+[$summary, , $pdf] = $returnDoc(array_fill(0, 80, $line), 80);
+$check('a full return continues on the next pages', ['RETURNED', true],
+    [$summary['status'], str_contains($pdf, '/Count 4') || str_contains($pdf, '/Count 3')]);
+[$summary, , $pdf, $word] = $returnDoc([], 5);
+$check('a bill without returns does not mention them', ['', false, false],
+    [$summary['status'], str_contains($pdf, 'Returned'), str_contains($word, 'Returned')]);
 $_GET['format'] = 'csv';
 $check('non-PDF/Word bill download format is rejected', ValidationError::class,
     $error(static fn () => Bills::download($palwal->db(), $first)));

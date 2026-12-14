@@ -30,6 +30,40 @@ final class Returns
     }
 
     /**
+     * What a printed bill says about its returns. The reason is not for the customer and is left out.
+     *
+     * @param array $items items of the bill
+     * @param array $lines result of forBill()
+     * @return array{status: string, lines: list<array>, totals: list<array{string, int}>} amounts in paise
+     */
+    public static function summary(array $bill, array $items, array $lines): array
+    {
+        if (!$lines) {
+            return ['status' => $bill['cancelled_at'] ? 'CANCELLED' : '', 'lines' => [], 'totals' => []];
+        }
+        $isAll = array_sum(array_column($lines, 'quantity')) === array_sum(array_column($items, 'quantity'));
+        // A return of several medicines has several lines, but its refund counts once.
+        $returns = array_column($lines, null, 'id');
+        $refund = array_sum(array_column($returns, 'refund_total'));
+        $isRounded = $refund !== array_sum(array_column($lines, 'amount'));
+        $totals = [['Returned' . ($isRounded ? ' (rounded)' : ''), -$refund],
+            ['Bill total after return', $bill['total'] - $refund]];
+        $moneyBack = [];
+        foreach ($returns as $return) {
+            $moneyBack[$return['refund_mode']] = ($moneyBack[$return['refund_mode']] ?? 0) + $return['cash_refund'];
+        }
+        foreach (array_filter($moneyBack) as $mode => $amount) {
+            $totals[] = ["Money given back by $mode", $amount];
+        }
+        return [
+            'status' => $bill['cancelled_at'] ? 'CANCELLED' : ($isAll ? 'RETURNED' : 'PARTLY RETURNED'),
+            'lines' => array_map(static fn (array $line): array => $line
+                + ['label' => $line['product_name'] . ($line['pack_units'] > 1 ? ' (loose)' : '')], $lines),
+            'totals' => $totals,
+        ];
+    }
+
+    /**
      * Rounds the refund like the bill, so full returns add up to the bill total.
      * Bills made before rounding was introduced can have paise; they stay exact.
      */
