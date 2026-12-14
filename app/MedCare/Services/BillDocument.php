@@ -38,12 +38,20 @@ final class BillDocument
             'gst' => Billing::gstBreakup($items),
             'discount_rate' => Units::divideHalfUp($bill['discount'] * Units::RATE_SCALE, $bill['subtotal'] ?: 1),
             'balance' => Payments::balance($db, $id),
+            'returns' => Returns::summary($bill, $items, Returns::forBill($db, $id)),
         ];
     }
 
-    private static function title(array $bill): string
+    private static function title(array $doc): string
     {
-        return $bill['cancelled_at'] ? 'TAX INVOICE - CANCELLED' : 'TAX INVOICE';
+        return 'TAX INVOICE' . ($doc['returns']['status'] ? " - {$doc['returns']['status']}" : '');
+    }
+
+    /** The rows of the table with returned medicines. */
+    private static function returnRows(array $doc): array
+    {
+        return array_map(static fn (array $line): array => [Clock::displayDate($line['created_at']), $line['label'],
+            $line['batch_no'], (string) $line['quantity'], Units::rupees($line['amount'])], $doc['returns']['lines']);
     }
 
     /** "7428122152" as it is written on the letterhead. */
@@ -150,7 +158,7 @@ final class BillDocument
         $y = Pdf::HEIGHT - self::HEADER_HEIGHT - 12;
         $drawText($rightX, $y, Clock::displayDatetime($bill['bill_date']), 9, true, 'right');
         $y -= 22;
-        $title = self::title($bill);
+        $title = self::title($doc);
         $half = Pdf::textWidth($title, 12, true) / 2;
         $drawText(Pdf::WIDTH / 2 - $half, $y, $title, 12, true);
         $drawLine(Pdf::WIDTH / 2 - $half, $y - 3, Pdf::WIDTH / 2 + $half, $y - 3, '0.12 0.14 0.18', 0.9);
@@ -192,7 +200,7 @@ final class BillDocument
                 ['Amount', 48, 'right'],
             ];
 
-        $drawTableHeader = static function () use (&$y, $cols, $drawRect, $drawText): void {
+        $drawTableHeader = static function (array $cols) use (&$y, $drawRect, $drawText): void {
             $drawRect(self::MARGIN, $y - 16, self::CONTENT_WIDTH, 18, ...self::TABLE_COLOURS[Branches::brand()]);
             $x = self::MARGIN;
             foreach ($cols as [$label, $width, $align]) {
@@ -203,16 +211,20 @@ final class BillDocument
             $y -= 18;
         };
 
-        $drawTableHeader();
+        $startNextPage = static function (array $cols) use (&$y, $bill, $newPage, $drawText, $drawTableHeader): void {
+            $newPage();
+            $drawText(self::MARGIN, $y - 10, 'Bill ' . $bill['bill_no'] . ' (continued)', 10, true, 'left', '0.12 0.10 0.42');
+            $y -= 20;
+            $drawTableHeader($cols);
+        };
+
+        $drawTableHeader($cols);
 
         foreach ($items as $item) {
             $nameLines = Pdf::wrap((string) $item['label'], $cols[0][1] - 8, 8);
             $rowHeight = max(16, count($nameLines) * 10 + 6);
             if ($y - $rowHeight < $bottom) {
-                $newPage();
-                $drawText(self::MARGIN, $y - 10, 'Bill ' . $bill['bill_no'] . ' (continued)', 10, true, 'left', '0.12 0.10 0.42');
-                $y -= 20;
-                $drawTableHeader();
+                $startNextPage($cols);
             }
 
             $drawRect(self::MARGIN, $y - $rowHeight, self::CONTENT_WIDTH, $rowHeight, '', '0.88 0.90 0.93');
@@ -328,6 +340,43 @@ final class BillDocument
 
         $footerY = min($gstY, $totY) - 10;
         $drawText(self::MARGIN, $footerY, 'Prices include GST.', 8, false, 'left', '0.35 0.39 0.48');
+
+        if ($doc['returns']['lines']) {
+            $returnCols = [['Date', 70, 'left'], ['Medicine', 238, 'left'], ['Batch', 85, 'left'],
+                ['Qty returned', 60, 'right'], ['Amount', 70, 'right']];
+            $y = $footerY - 26;
+            // The heading stays with the first row.
+            if ($y - 50 < $bottom) {
+                $newPage();
+            }
+            $drawText(self::MARGIN, $y, 'Returned medicines', 10, true, 'left', '0.12 0.10 0.42');
+            $y -= 8;
+            $drawTableHeader($returnCols);
+            foreach (self::returnRows($doc) as $row) {
+                $nameLines = Pdf::wrap($row[1], $returnCols[1][1] - 8, 8);
+                $rowHeight = max(16, count($nameLines) * 10 + 6);
+                if ($y - $rowHeight < $bottom) {
+                    $startNextPage($returnCols);
+                }
+                $drawRect(self::MARGIN, $y - $rowHeight, self::CONTENT_WIDTH, $rowHeight, '', '0.88 0.90 0.93');
+                $x = self::MARGIN;
+                foreach ($returnCols as $index => [, $width, $align]) {
+                    foreach ($index === 1 ? $nameLines : [$row[$index]] as $number => $line) {
+                        $drawText($align === 'right' ? $x + $width - 4 : $x + 4, $y - 10 - 10 * $number, $line, 8, false, $align);
+                    }
+                    $x += $width;
+                }
+                $y -= $rowHeight;
+            }
+            if ($y - 14 * count($doc['returns']['totals']) - 8 < $bottom) {
+                $newPage();
+            }
+            foreach ($doc['returns']['totals'] as $index => [$label, $amount]) {
+                $y -= 14;
+                $drawText($totX, $y, $label, 9, $index === 1);
+                $drawText($totRight, $y, self::pdfMoney($amount), 9, $index === 1, 'right');
+            }
+        }
 
         $pages[] = $stream;
 
@@ -509,9 +558,21 @@ final class BillDocument
             . '<w:tc><w:tcPr><w:tcW w:w="266" w:type="dxa"/></w:tcPr><w:p/></w:tc>'
             . '<w:tc><w:tcPr><w:tcW w:w="5100" w:type="dxa"/></w:tcPr>' . $totalsXml . '</w:tc></w:tr></w:tbl>';
 
+        $returnsXml = '';
+        if ($doc['returns']['lines']) {
+            $returnsXml = self::wordParagraph('', size: 12)
+                . self::wordParagraph('Returned medicines', bold: true, size: 20, color: '1E196A')
+                . self::wordTable([['Date', 1400, 'left'], ['Medicine', 4766, 'left'], ['Batch', 1700, 'left'],
+                    ['Qty returned', 1200, 'right'], ['Amount', 1400, 'right']], self::returnRows($doc));
+            foreach ($doc['returns']['totals'] as $index => [$label, $amount]) {
+                $returnsXml .= self::wordParagraph("$label: " . Units::formatMoney($amount), bold: $index === 1,
+                    align: 'right');
+            }
+        }
+
         return "<w:document $namespaces><w:body>"
             . self::wordParagraph(Clock::displayDatetime($bill['bill_date']), bold: true, align: 'right')
-            . self::wordParagraph(self::title($bill), bold: true, size: 24, align: 'center', underline: true)
+            . self::wordParagraph(self::title($doc), bold: true, size: 24, align: 'center', underline: true)
             . self::wordParagraph('', size: 12)
             . $headerTable
             . self::wordParagraph('', size: 12)
@@ -519,6 +580,7 @@ final class BillDocument
             . self::wordParagraph('', size: 12)
             . $bottomTable
             . self::wordParagraph('Prices include GST.', size: 16, color: '5A637A')
+            . $returnsXml
             . '<w:sectPr><w:headerReference w:type="first" r:id="rIdHeader"/>'
             . '<w:footerReference w:type="default" r:id="rIdFooter"/><w:footerReference w:type="first" r:id="rIdFooter"/>'
             . '<w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="720" w:right="720" w:bottom="720" w:left="720" '

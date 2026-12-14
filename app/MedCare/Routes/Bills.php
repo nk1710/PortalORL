@@ -172,10 +172,11 @@ final class Bills
     {
         $bill = Billing::get($db, $id);
         $items = Billing::items($db, $id);
+        $returns = Returns::forBill($db, $id);
         return Web::page($db, 'billing/detail', "Bill {$bill['bill_no']}", [
             'bill' => $bill, 'items' => $items, 'gst' => Billing::gstBreakup($items),
             'discount_rate' => Units::divideHalfUp($bill['discount'] * Units::RATE_SCALE, $bill['subtotal'] ?: 1),
-            'returns' => Returns::forBill($db, $id), 'balance' => Payments::balance($db, $id),
+            'returns' => $returns, 'returned' => Returns::summary($bill, $items, $returns), 'balance' => Payments::balance($db, $id),
             'payments' => Payments::forBill($db, $id), 'request' => BillRequests::pendingFor($db, $id),
             'message' => $bill['cancelled_at'] ? '' : BillLink::message($bill),
         ]);
