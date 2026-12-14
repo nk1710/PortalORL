@@ -138,7 +138,7 @@ final class CentralAdmin
                 continue;
             }
             $other = new Db($file);
-            if ($other->row("SELECT 1 FROM users WHERE username = ? AND role = 'STAFF'", [$username])) {
+            if ($other->row("SELECT 1 FROM users WHERE username = ? AND role <> 'ADMIN'", [$username])) {
                 throw new ValidationError("The username '$username' is already used by a staff member in $label.");
             }
         }

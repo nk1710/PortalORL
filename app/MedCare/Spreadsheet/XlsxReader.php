@@ -49,7 +49,8 @@ final class XlsxReader
         if ($info === false || $info['size'] > self::MAX_PART_BYTES) {
             throw new \UnexpectedValueException("$name is missing or too large");
         }
-        $xml = $this->zip->getFromName($name, self::MAX_PART_BYTES);
+        // Without a length, only the size that was checked above is reserved in memory.
+        $xml = $this->zip->getFromName($name);
         if ($xml === false || $xml === '') {
             throw new \UnexpectedValueException("$name cannot be read");
         }

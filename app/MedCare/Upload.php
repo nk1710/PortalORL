@@ -10,6 +10,12 @@ final class Upload
     {
     }
 
+    /** True when the user chose a file. */
+    public static function isSent(string $field): bool
+    {
+        return ($_FILES[$field]['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE;
+    }
+
     public static function receive(string $field, int $maxMegabytes): self
     {
         $sent = $_FILES[$field] ?? [];
@@ -32,6 +38,11 @@ final class Upload
     public function type(): string
     {
         return strtolower(pathinfo($this->name, PATHINFO_EXTENSION));
+    }
+
+    public function firstBytes(int $count): string
+    {
+        return (string) file_get_contents($this->temporaryFile, length: $count);
     }
 
     public function moveTo(string $file): void

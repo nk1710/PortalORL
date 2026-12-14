@@ -1,6 +1,11 @@
-<?php use MedCare\Services\Billing; ?>
+<?php
+use MedCare\Services\Billing;
+
+$lock = $can_change_discount ? '' : ' disabled';
+?>
 <div class="page-head"><h1>New bill</h1><a href="<?= url('/billing') ?>">All bills</a></div>
-<form id="bill-form" method="dialog" data-token="<?= e($token) ?>">
+<?php if ($copy): ?><div class="alert alert-info py-2">This starts with the medicines of bill <?= e($copy['bill_no']) ?>. Correct what was wrong, then save it as a new bill.</div><?php endif ?>
+<form id="bill-form" method="dialog" data-token="<?= e($token) ?>"<?= $copy ? ' data-copy="' . e(json_encode($copy)) . '"' : '' ?>>
   <div class="row g-3">
     <div class="col-xl-8">
       <div class="panel">
@@ -52,8 +57,9 @@
       <div class="panel">
         <label class="form-label" for="discount">Discount</label>
         <div class="input-group mb-3">
-          <input class="form-control" id="discount" type="number" min="0" step="0.01" placeholder="0">
-          <select class="form-select discount-type" id="discount_type" aria-label="Discount type"><option value="amount">₹</option><option value="percent">%</option></select>
+          <input class="form-control" id="discount" type="number" min="0" step="0.01" placeholder="0" value="<?= $store['bill_discount_rate'] ? rate($store['bill_discount_rate']) : '' ?>"<?= $lock ?>>
+          <select class="form-select discount-type" id="discount_type" aria-label="Discount type"<?= $lock ?>><option value="percent">%</option><option value="amount">₹</option></select>
+          <?php if ($lock): ?><div class="form-text w-100">Set by the admin for all bills.</div><?php endif ?>
         </div>
         <label class="form-label" for="payment_mode">Payment mode</label>
         <select class="form-select mb-3" id="payment_mode"><?php foreach (Billing::PAYMENT_MODES as $mode): ?><option value="<?= e($mode) ?>"><?= $mode === Billing::CREDIT ? 'CREDIT (pay later)' : e($mode) ?></option><?php endforeach ?></select>

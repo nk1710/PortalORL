@@ -16,6 +16,9 @@ $pin = ['type' => 'password', 'required' => true, 'inputmode' => 'numeric', 'aut
     <?= field('store_address', 'Address', $store['store_address'], ['width' => 'col-md-6', 'maxlength' => 300]) ?>
     <?= field('default_gst_rate', 'Default GST % for new medicines', Units::formatRate($store['default_gst_rate']), ['type' => 'number', 'required' => true, 'width' => 'col-md-3', 'min' => 0, 'max' => 100, 'step' => '0.01']) ?>
     <?= field('low_stock_level', 'Default low stock level', $store['low_stock_level'], ['type' => 'number', 'required' => true, 'width' => 'col-md-3', 'min' => 0, 'step' => 1]) ?>
+    <?= field('bill_discount_rate', 'Discount on every bill (%)', Units::formatRate($store['bill_discount_rate']), ['type' => 'number', 'required' => true, 'width' => 'col-md-3', 'min' => 0, 'max' => 100, 'step' => '0.01', 'help' => 'Already filled in on new bills.']) ?>
+    <div class="col-md-6 d-flex align-items-center"><div class="form-check"><input class="form-check-input" type="checkbox" id="discount_editable" name="discount_editable"<?= checked($store['discount_editable']) ?>>
+      <label class="form-check-label" for="discount_editable">Staff and managers may change the discount on a bill. Without this, only an admin can.</label></div></div>
     <div class="col-12"><button class="btn btn-primary">Save store details</button></div>
   </div>
 </form>

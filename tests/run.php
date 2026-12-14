@@ -9,9 +9,13 @@ use MedCare\Clock;
 use MedCare\Db;
 use MedCare\PinError;
 use MedCare\Routes\Bills;
+use MedCare\Services\Alerts;
 use MedCare\Services\Backup;
 use MedCare\Services\BillDocument;
 use MedCare\Services\Billing;
+use MedCare\Services\BillLink;
+use MedCare\Services\BillRequests;
+use MedCare\Services\CashBook;
 use MedCare\Services\ExcelImport;
 use MedCare\Services\ImportPlan;
 use MedCare\Services\ImportRows;
@@ -19,6 +23,7 @@ use MedCare\Services\Payments;
 use MedCare\Services\Pin;
 use MedCare\Services\Products;
 use MedCare\Services\Purchases;
+use MedCare\Services\ReportPdf;
 use MedCare\Services\Reports;
 use MedCare\Services\Returns;
 use MedCare\Services\Settings;
@@ -160,7 +165,7 @@ $check('loose tablets can be corrected', [2, 6], $stripStock());
 $check('15 tablets cost exactly as much as their strip', [10000, 667], [Units::share(10000, 15, 15), Units::share(10000, 1, 15)]);
 foreach (Reports::all() as $key => $report) {
     $rows = ($report['load'])($db, $today, $today);
-    $check("report $key runs", true, $rows !== [] || $key === 'expiry');
+    $check("report $key runs", true, $rows !== [] || in_array($key, ['expiry', 'expenses', 'bank-deposits'], true));
     Reports::totals($report, $rows);
 }
 
@@ -193,6 +198,9 @@ $check('the update keeps old sales', $before, $oldDb->all('SELECT happened_at, q
 $check('the update keeps the stock and the noted loose units', [9, 4, 9, 4], array_values($oldDb->row(
     'SELECT quantity_on_hand, loose_quantity, (SELECT SUM(quantity) FROM stock_ledger), '
     . '(SELECT SUM(loose) FROM stock_ledger) FROM batches')));
+$check('the update keeps users, and knows that old refunds were cash', ['u', 'ADMIN', 'CASH', null], [
+    ...array_values($oldDb->row('SELECT username, role FROM users')), $oldDb->value('SELECT refund_mode FROM returns'),
+    $oldDb->value('SELECT cancelled_at FROM bills')]);
 $check('the updated database is healthy', true, $oldDb->isHealthy());
 $check('the store name is now the pharmacy', 'ORL International Pharmacy - Palwal', Settings::get($oldDb, 'store_name'));
 unset($oldDb);
@@ -303,6 +311,103 @@ $_GET['format'] = 'csv';
 $check('non-PDF/Word bill download format is rejected', ValidationError::class,
     $error(static fn () => Bills::download($palwal->db(), $first)));
 $_GET = [];
+
+// Requests of staff, decided by a manager
+Branches::setCurrent('arjunnagar');
+Users::create($arjunDb, $actor, 'boss', 'boss-pass-1', 'MANAGER');
+$user = static fn (string $name): array => $arjunDb->row('SELECT * FROM users WHERE username = ?', [$name]);
+[$staff, $boss] = array_map(static fn (string $name): Actor => new Actor($user($name)['id'], $name), ['arjun_staff', 'boss']);
+$check('a manager has the rights of a manager only', [true, false], (static function () use ($arjunDb, $user): array {
+    Web::loadUser($arjunDb, 'arjunnagar');
+    $_SESSION = ['user_id' => $user('boss')['id'], 'username' => 'boss', 'role' => 'MANAGER', 'branch' => 'arjunnagar',
+        'credential' => hash('sha256', $user('boss')['password_hash'])];
+    Web::loadUser($arjunDb, 'arjunnagar');
+    return [Web::isManager(), Web::isAdmin()];
+})());
+$syrup = Products::create($arjunDb, $staff, ['name' => 'Syrup', 'mrp' => 10000, 'purchase_price' => 6000,
+    'gst_rate' => 500] + Products::BLANK);
+Purchases::record($arjunDb, $staff, 'Supplier', 'SYR', $today, [['product_id' => $syrup, 'batch_no' => 'SY',
+    'expiry_date' => $late, 'quantity' => 20, 'purchase_price' => 6000]]);
+$sell = static fn (int $quantity, string $token, string $mode): int => Billing::save($arjunDb, $staff,
+    ['lines' => [['product_id' => $syrup, 'quantity' => $quantity]], 'discount' => []]
+    + $bill(1, $token, 10000 * $quantity, $mode));
+$stock = static fn (): int => (int) $arjunDb->value('SELECT quantity_on_hand FROM batches WHERE product_id = ?', [$syrup]);
+$money = static fn (): array => array_slice(array_values(CashBook::collection($arjunDb, $today, $today, 'all')[0]), 1, 4);
+[$wrong, $typo, $part] = [$sell(3, 'q1', 'CASH'), $sell(1, 'q2', 'CASH'), $sell(4, 'q3', 'UPI')];
+$check('money by mode', [40000, 40000, 0, 80000], $money());
+Alerts::load($arjunDb, $user('owner'));
+Alerts::load($arjunDb, $user('boss'));
+Alerts::load($arjunDb, $user('arjun_staff'));
+$input = ['payment_mode' => 'UPI', 'bill_type' => 'OPD', 'patient_no' => 'P-7', 'doctor_name' => '', 'prescription_ref' => ''];
+$check('staff only ask', [null, 'CASH'], [BillRequests::submit($arjunDb, $staff, false, $typo, BillRequests::DETAILS,
+    $input, 'paid by UPI'), Billing::get($arjunDb, $typo)['payment_mode']]);
+$check('one request at a time', ValidationError::class, $error(static fn () => BillRequests::submit($arjunDb, $staff,
+    false, $typo, BillRequests::CANCEL, ['refund_mode' => 'CASH'], 'again')));
+$news = static fn (string $name): array => array_column(Alerts::load($arjunDb, $user($name))['items'], 'title');
+$check('admin and manager get the popup, the asking person does not', [['New bill request'], ['New bill request'], []],
+    [$news('owner'), $news('boss'), $news('arjun_staff')]);
+Alerts::markSeen($arjunDb, $user('owner'), Alerts::load($arjunDb, $user('owner'))['seen']);
+$check('it is shown once', [], $news('owner'));
+BillRequests::approve($arjunDb, $boss, (int) BillRequests::pendingFor($arjunDb, $typo)['id']);
+$check('approval changes the bill and its payment', ['UPI', 'P-7', [30000, 50000, 0, 80000]],
+    [Billing::get($arjunDb, $typo)['payment_mode'], Billing::get($arjunDb, $typo)['patient_no'], $money()]);
+$check('staff see the answer', ['Bill request approved'], $news('arjun_staff'));
+$check('the admin sees what the manager did', ['Bill request approved', 'Update bill'], (static function () use ($news): array {
+    $titles = $news('owner');
+    sort($titles);
+    return $titles;
+})());
+BillRequests::submit($arjunDb, $staff, false, $wrong, BillRequests::CANCEL, ['refund_mode' => 'CASH'], 'wrong medicine');
+$wrongRequest = (int) BillRequests::pendingFor($arjunDb, $wrong)['id'];
+$check('a rejection needs a reason', ValidationError::class,
+    $error(static fn () => BillRequests::reject($arjunDb, $boss, $wrongRequest, '')));
+$check('cancelling gives all money back', 30000, BillRequests::approve($arjunDb, $boss, $wrongRequest));
+$check('stock and cash are as if the bill did not exist', [15, [0, 50000, 0, 50000]], [$stock(), $money()]);
+$check('a decided request stays decided', ValidationError::class,
+    $error(static fn () => BillRequests::reject($arjunDb, $boss, $wrongRequest, 'too late')));
+$check('a cancelled bill stays cancelled', ValidationError::class, $error(static fn () => BillRequests::submit($arjunDb,
+    $boss, true, $wrong, BillRequests::DETAILS, $input, 'no')));
+$partItem = Billing::items($arjunDb, $part)[0]['id'];
+$check('a manager returns without asking', 10000, BillRequests::submit($arjunDb, $boss, true, $part, BillRequests::RETURN,
+    ['quantities' => [$partItem => 1], 'refund_mode' => 'CASH'], 'not needed'));
+$check('too much cannot be returned', ValidationError::class, $error(static fn () => BillRequests::submit($arjunDb,
+    $staff, false, $part, BillRequests::RETURN, ['quantities' => [$partItem => 4], 'refund_mode' => 'CASH'], 'all')));
+
+// Expenses and cash taken to the bank
+$spent = CashBook::add($arjunDb, $staff, CashBook::EXPENSES, ['entry_date' => $today, 'category' => 'Other',
+    'description' => 'Bags', 'paid_to' => '', 'payment_mode' => 'CASH', 'amount' => 2500]);
+CashBook::add($arjunDb, $staff, CashBook::EXPENSES, ['entry_date' => $today, 'category' => 'Other',
+    'description' => 'Internet', 'paid_to' => '', 'payment_mode' => 'UPI', 'amount' => 90000]);
+CashBook::add($arjunDb, $staff, CashBook::DEPOSITS, ['entry_date' => $today, 'bank' => 'Bank', 'reference' => '', 'amount' => 7000]);
+$check('cash left counts cash only', -10000 - 2500 - 7000, CashBook::overview($arjunDb)['Today']['cash_left']);
+CashBook::cancel($arjunDb, $boss, CashBook::EXPENSES, $spent, 'typed twice');
+$check('a cancelled expense does not count', [-17000, 1], [CashBook::overview($arjunDb)['This month']['cash_left'],
+    count((Reports::all()['expenses']['load'])($arjunDb, $today, $today))]);
+$check('nothing is entered for the future', ValidationError::class, $error(static fn () => CashBook::add($arjunDb, $staff,
+    CashBook::DEPOSITS, ['entry_date' => Clock::addDays($today, 1), 'bank' => '', 'reference' => '', 'amount' => 1])));
+$check('proofs are recognised by their content', ['pdf', 'jpg', null],
+    array_map(CashBook::proofType(...), ["%PDF-1.4\n", "\xFF\xD8\xFF\xE0....", '<?php echo 1;']));
+$arjunDb->run("UPDATE payments SET created_at = '2026-11-29 10:00:00' WHERE bill_id = ?", [$typo]);
+$arjunDb->run("UPDATE payments SET created_at = '2026-11-30 10:00:00' WHERE bill_id = ?", [$part]);
+$check('a week starts on Monday', ['23-Nov-2026 to 29-Nov-2026', '30-Nov-2026 to 06-Dec-2026'],
+    array_column(CashBook::collection($arjunDb, '2026-11-01', '2026-11-30', 'week'), 'period'));
+
+// Links for customers
+$link = substr(strrchr(BillLink::create(Billing::get($arjunDb, $part)), '/'), 1);
+$check('a link opens its bill', $part, BillLink::open($arjunDb, $link));
+[$linkId, $linkEnd, $linkSign] = explode('-', $link);
+$check('a changed or old link does not', array_fill(0, 2, MedCare\NotFoundError::class), [
+    $error(static fn () => BillLink::open($arjunDb, "$typo-$linkEnd-$linkSign")),
+    $error(static fn () => BillLink::open($arjunDb, "$linkId-" . ($linkEnd + 1) . "-$linkSign"))]);
+
+// Every report as PDF, and the order of the list
+$check('every report is in the list once', array_keys(Reports::all()),
+    array_values(array_intersect(array_keys(Reports::all()), array_merge(...array_values(Reports::GROUPS)))));
+$check('and the list has no other names', [], array_diff(array_merge(...array_values(Reports::GROUPS)), array_keys(Reports::all())));
+foreach (Reports::all() as $key => $report) {
+    ReportPdf::write($report, Reports::table($report, ($report['load'])($arjunDb, '2026-01-01', $today)), 'Test', "$folder/report.pdf");
+    $check("report $key as PDF", true, str_contains((string) file_get_contents("$folder/report.pdf"), '%%EOF'));
+}
 
 unset($palwal, $arjun, $arjunDb, $import);
 $files = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($folder, FilesystemIterator::SKIP_DOTS),

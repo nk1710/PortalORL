@@ -35,6 +35,13 @@ final class Response
         ], $file, $delete);
     }
 
+    /** Shows a file in the browser, such as a photo. */
+    public static function inline(string $file, string $type): self
+    {
+        return new self('', 200, ['Content-Type' => $type, 'Content-Disposition' => 'inline',
+            'Content-Length' => (string) filesize($file)], $file);
+    }
+
     public function send(): void
     {
         http_response_code($this->status);

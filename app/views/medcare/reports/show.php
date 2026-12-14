@@ -1,5 +1,6 @@
 <?php
 use MedCare\Clock;
+use MedCare\Services\Reports;
 use MedCare\Units;
 
 $cell = static fn (mixed $value, string $kind): string => $value === null ? '–' : e(match ($kind) {
@@ -11,25 +12,32 @@ $cell = static fn (mixed $value, string $kind): string => $value === null ? '–
     default => $value,
 });
 $isRed = static fn (string $key, mixed $value): bool
-    => (in_array($key, ['profit', 'margin'], true) && (float) $value < 0) || $value === 'Expired';
-$period = $report['uses_dates'] ? ['start' => $start, 'end' => $end] : [];
+    => (in_array($key, ['profit', 'margin', 'cash_left'], true) && (float) $value < 0) || $value === 'Expired';
+$period = ($report['uses_dates'] ? ['start' => $start, 'end' => $end] : []) + ['mode' => $mode];
 ?>
 <div class="page-head"><h1>Reports</h1></div>
-<ul class="nav nav-tabs mb-3 no-print">
-  <?php foreach ($reports as $key => $item): ?><li class="nav-item"><a class="nav-link<?= $key === $name ? ' active' : '' ?>"
-    href="<?= url("/reports/$key") ?>"><?= e($item['title']) ?></a></li><?php endforeach ?>
-</ul>
 <div class="panel no-print d-flex align-items-end gap-3 flex-wrap">
+  <form action="<?= url('/reports') ?>">
+    <label class="form-label" for="report">Report</label>
+    <select class="form-select" id="report" name="report" data-submit>
+      <?php foreach (Reports::GROUPS as $group => $keys): ?><optgroup label="<?= e($group) ?>">
+        <?php foreach ($keys as $key): ?><option value="<?= e($key) ?>"<?= selected($key === $name) ?>><?= e($reports[$key]['title']) ?></option><?php endforeach ?>
+      </optgroup><?php endforeach ?>
+    </select>
+  </form>
   <?php if ($report['uses_dates']): ?>
   <form class="d-flex align-items-end gap-2 flex-wrap">
     <div><label class="form-label" for="start">From</label><input class="form-control" type="date" id="start" name="start" value="<?= e($start) ?>" required></div>
     <div><label class="form-label" for="end">To</label><input class="form-control" type="date" id="end" name="end" value="<?= e($end) ?>" required></div>
+    <?php if ($report['modes']): ?><div><label class="form-label" for="mode">Mode</label><select class="form-select" id="mode" name="mode" data-submit>
+      <option value="">All</option><?php foreach ($report['modes'] as $item): ?><option<?= selected($item === $mode) ?>><?= e($item) ?></option><?php endforeach ?></select></div><?php endif ?>
     <button class="btn btn-outline-primary">Show</button>
   </form>
   <?php endif ?>
   <div class="d-flex gap-2">
-    <a class="btn btn-primary" href="<?= e(url("/reports/$name/export", ['format' => 'excel'] + $period)) ?>">Export Excel</a>
-    <a class="btn btn-outline-primary" href="<?= e(url("/reports/$name/export", ['format' => 'csv'] + $period)) ?>">Export CSV</a>
+    <a class="btn btn-primary" href="<?= e(url("/reports/$name/export", ['format' => 'pdf'] + $period)) ?>">PDF</a>
+    <a class="btn btn-outline-primary" href="<?= e(url("/reports/$name/export", ['format' => 'excel'] + $period)) ?>">Excel</a>
+    <a class="btn btn-outline-primary" href="<?= e(url("/reports/$name/export", ['format' => 'csv'] + $period)) ?>">CSV</a>
   </div>
 </div>
 <?php if ($chart): ?>

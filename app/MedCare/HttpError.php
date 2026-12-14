@@ -13,7 +13,7 @@ final class HttpError extends \Exception
 
     public static function notAllowed(): self
     {
-        return new self(403, 'Not allowed', 'Only an admin can open this page or do this action.');
+        return new self(403, 'Not allowed', 'Your account may not open this page or do this action.');
     }
 
     public static function notFound(): self

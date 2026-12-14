@@ -17,7 +17,8 @@ final class Web
 
     private static ?array $user = null;
 
-    public static function startSession(): void
+    /** @param bool $isBackground a request that the page makes on its own, which must not keep a login alive */
+    public static function startSession(bool $isBackground = false): void
     {
         session_name(self::COOKIE);
         session_save_path(Paths::folder('sessions'));
@@ -32,7 +33,9 @@ final class Web
         if (($_SESSION['seen'] ?? time()) < time() - self::IDLE_SECONDS) {
             self::logOut();
         }
-        $_SESSION['seen'] = time();
+        if (!$isBackground) {
+            $_SESSION['seen'] = time();
+        }
     }
 
     // --- Login -----------------------------------------------------------------
@@ -94,6 +97,12 @@ final class Web
         return (self::$user['role'] ?? '') === 'ADMIN';
     }
 
+    /** Managers and admins decide requests and correct bills without asking anybody. */
+    public static function isManager(): bool
+    {
+        return in_array(self::$user['role'] ?? '', ['MANAGER', 'ADMIN'], true);
+    }
+
     public static function actor(): Actor
     {
         return new Actor(self::$user['id'], self::$user['username']);
@@ -149,7 +158,8 @@ final class Web
         $store = Services\Settings::all($db);
         $content = view("medcare/$view", $data + ['store' => $store, 'today' => Clock::today()]);
         return new Response(view('medcare/layout',
-            ['title' => $title, 'content' => $content, 'store' => $store]), $status);
+            ['title' => $title, 'content' => $content, 'store' => $store,
+                'pending' => self::isManager() ? Services\BillRequests::countPending($db) : 0]), $status);
     }
 
     public static function redirect(string $path, array $query = []): Response

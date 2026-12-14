@@ -3,19 +3,22 @@ use MedCare\App;
 use MedCare\Branches;
 use MedCare\Web;
 
-// [label, address, admin only, the regex on branch-relative path that marks the entry as active]
+// [label, address, who sees it, the regex on branch-relative path that marks the entry as active]
 $navigation = [
-    ['Dashboard', '/', false, '^/$'],
-    ['Billing', '/billing/new', false, '^/billing'],
-    ['Medicines', '/medicines', false, '^/medicines'],
-    ['Customers', '/customers', false, '^/customers'],
-    ['Reports', '/reports/sales-by-day', false, '^/reports'],
+    ['Dashboard', '/', true, '^/$'],
+    ['Billing', '/billing/new', true, '^/billing'],
+    ['Bill requests', '/requests', true, '^/requests'],
+    ['Medicines', '/medicines', true, '^/medicines'],
     ['Purchases', '/purchases', true, '^/purchases'],
-    ['Expired stock', '/expired-stock', true, '^/expired-stock'],
-    ['Excel import', '/import', true, '^/import'],
-    ['Users', '/admin/users', true, '^/admin/users'],
-    ['Audit log', '/admin/audit', true, '^/admin/audit'],
-    ['Admin settings', '/admin', true, '^/admin$'],
+    ['Customers', '/customers', true, '^/customers'],
+    ['Expenses', '/expenses', true, '^/expenses'],
+    ['Bank deposits', '/bank-deposits', true, '^/bank-deposits'],
+    ['Reports', '/reports', true, '^/reports'],
+    ['Expired stock', '/expired-stock', Web::isAdmin(), '^/expired-stock'],
+    ['Excel import', '/import', Web::isAdmin(), '^/import'],
+    ['Users', '/admin/users', Web::isAdmin(), '^/admin/users'],
+    ['Audit log', '/admin/audit', Web::isAdmin(), '^/admin/audit'],
+    ['Admin settings', '/admin', Web::isAdmin(), '^/admin$'],
 ];
 $user = Web::user();
 $branchSlug = Branches::current();
@@ -60,8 +63,9 @@ $brand = Branches::brand();
         <?php endif ?>
       </div>
       <nav aria-label="Main">
-        <?php foreach ($navigation as [$label, $address, $adminOnly, $active]): if ($adminOnly && !Web::isAdmin()) { continue; } ?>
-          <a href="<?= url($address) ?>"<?= preg_match("#$active#", App::currentPath()) ? ' class="active" aria-current="page"' : '' ?>><?= e($label) ?></a>
+        <?php foreach ($navigation as [$label, $address, $isVisible, $active]): if (!$isVisible) { continue; } ?>
+          <a href="<?= url($address) ?>"<?= preg_match("#$active#", App::currentPath()) ? ' class="active" aria-current="page"' : '' ?>><?= e($label) ?><?php
+            if ($address === '/requests'): ?> <span class="badge text-bg-danger" id="pending"<?= $pending ? '' : ' hidden' ?>><?= $pending ?></span><?php endif ?></a>
         <?php endforeach ?>
       </nav>
       <div class="account">
@@ -79,6 +83,8 @@ $brand = Branches::brand();
       <?= $content ?>
     </main>
   </div>
+  <div class="alerts no-print" id="alerts" role="status" hidden data-url="<?= url('/alerts') ?>"></div>
+  <script src="<?= asset('js/alerts.js') ?>" defer></script>
 <?php else: ?>
   <div class="auth-card">
     <img src="<?= asset("img/$brand/logo.png") ?>" alt="<?= e($store['store_name']) ?>">

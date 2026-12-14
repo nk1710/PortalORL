@@ -9,7 +9,7 @@ use MedCare\Units;
 use MedCare\Spreadsheet\XlsxWriter;
 
 /**
- * Reports. Each one has the same structure for the screen, Excel and CSV.
+ * Reports. Each one has the same structure for the screen, PDF, Excel and CSV.
  *
  * Sales figures are net of returns. Profit is the amount paid minus the batch cost.
  * A column is written as [key, label, kind, has a total]. Kinds: text, date, month,
@@ -29,6 +29,21 @@ final class Reports
         ['returns', 'Returns', 'money', true], ['net_sales', 'Net sales', 'money', true],
         ['gst', 'GST included', 'money', true], ['profit', 'Profit', 'money', true]];
 
+    private const COLLECTION = [['cash', 'Cash', 'money', true], ['upi', 'UPI', 'money', true],
+        ['card', 'Card', 'money', true], ['total', 'Total received', 'money', true],
+        ['refunds', 'Money back', 'money', true], ['expenses', 'Cash expenses', 'money', true],
+        ['deposited', 'Put in bank', 'money', true], ['cash_left', 'Cash left', 'money', true]];
+    private const COLLECTION_NOTE = 'Cash, UPI and Card are the money received minus the money given back. '
+        . 'Cash left is the cash minus cash expenses and minus the cash put in the bank in the same period.';
+    /** The order in the list of reports */
+    public const GROUPS = [
+        'Money' => ['collection-by-day', 'collection-by-week', 'collection-by-month', 'payments', 'expenses',
+            'bank-deposits'],
+        'Sales' => ['sale-report', 'sales-by-day', 'sales-by-month', 'sales-by-item', 'profit', 'returns'],
+        'Tax' => ['gst-sale-report', 'hsn-tax-report'],
+        'Stock and purchases' => ['purchases', 'stock-report', 'expiry', 'stock-valuation'],
+    ];
+
     /** @return array<string, array> all reports by key */
     public static function all(): array
     {
@@ -42,7 +57,7 @@ final class Reports
                 ['round_off', 'Round / WaiveOff', 'money'], ['total', 'Net Amount', 'money', true],
                 ['paid', 'Paid', 'money', true], ['due', 'Due', 'money', true], ['mode', 'Mode'],
                 ['username', 'User'],
-            ], ['total_label' => 'Total(Rs)', 'label_key' => 'round_off',
+            ], ['total_label' => 'Total(Rs)', 'label_key' => 'round_off', 'modes' => Billing::PAYMENT_MODES,
                 'note' => 'Paid and Due show the position today, including later payments and returns.']),
             'gst-sale-report' => self::report('GST sale report', HospitalReports::gstSales(...), [
                 ['serial', 'S.No.', 'number'], ['name', 'Customer Name'], ['bill_type', 'Bill Type'],
@@ -95,7 +110,40 @@ final class Reports
                 ...self::VALUES], ['uses_dates' => false,
                     'note' => 'The values include expired stock not yet written off. '
                         . 'Medicines without a price are not part of the value.']),
+            'collection-by-day' => self::collection('day', ['period', 'Date', 'date']),
+            'collection-by-week' => self::collection('week', ['period', 'Week']),
+            'collection-by-month' => self::collection('month', ['period', 'Month']),
+            'payments' => self::report('Payments received', MoneyReports::payments(...), [
+                ['happened_at', 'Date', 'date'], ['time', 'Time'], ['bill_no', 'Bill no.'], ['name', 'Customer'],
+                ['kind', 'Type'], ['payment_mode', 'Mode'], ['username', 'User'], ['amount', 'Amount', 'money', true],
+            ], ['modes' => Payments::MODES, 'note' => 'Every payment and every amount given back, on the day it happened.']),
+            'returns' => self::report('Returns', MoneyReports::returns(...), [
+                ['happened_at', 'Date', 'date'], ['bill_no', 'Bill no.'], ['name', 'Customer'],
+                ['product_name', 'Medicine'], ['batch_no', 'Batch'], ['quantity', 'Quantity'],
+                ['refund_mode', 'Money back by'], ['kind', 'Type'], ['reason', 'Reason'], ['username', 'User'],
+                ['amount', 'Amount', 'money', true],
+            ], ['note' => 'Amounts are exact. The money given back is rounded to whole rupees per return.']),
+            'expenses' => self::report('Expenses', MoneyReports::expenses(...), [
+                ['happened_at', 'Date', 'date'], ['category', 'Category'], ['description', 'What was bought'],
+                ['paid_to', 'Paid to'], ['payment_mode', 'Mode'], ['username', 'User'],
+                ['amount', 'Amount', 'money', true],
+            ], ['modes' => Payments::MODES]),
+            'bank-deposits' => self::report('Bank deposits', MoneyReports::deposits(...), [
+                ['happened_at', 'Date', 'date'], ['bank', 'Bank'], ['reference', 'Slip number or note'],
+                ['proof', 'Proof'], ['username', 'User'], ['amount', 'Amount', 'money', true],
+            ]),
+            'purchases' => self::report('Purchases', MoneyReports::purchases(...), [
+                ['happened_at', 'Date', 'date'], ['supplier', 'Supplier'], ['invoice_no', 'Invoice no.'],
+                ['items', 'Medicines', 'number'], ['username', 'User'], ['total', 'Total', 'money', true],
+            ]),
         ];
+    }
+
+    private static function collection(string $by, array $period): array
+    {
+        return self::report("Cash, UPI and card by $by", static fn (Db $db, string $start, string $end): array
+            => CashBook::collection($db, $start, $end, $by), [$period, ...self::COLLECTION],
+            ['note' => self::COLLECTION_NOTE]);
     }
 
     private static function report(string $title, \Closure $load, array $columns, array $options = []): array
@@ -104,7 +152,7 @@ final class Reports
             'key' => $column[0], 'label' => $column[1], 'kind' => $column[2] ?? 'text',
             'total' => $column[3] ?? false, 'numeric' => in_array($column[2] ?? 'text', self::NUMERIC, true),
         ], $columns);
-        return $options + ['title' => $title, 'load' => $load, 'columns' => $columns, 'uses_dates' => true,
+        return $options + ['title' => $title, 'load' => $load, 'columns' => $columns, 'uses_dates' => true, 'modes' => [],
             'chart' => false, 'note' => '', 'total_label' => 'Total', 'label_key' => $columns[0]['key']];
     }
 
@@ -222,7 +270,7 @@ final class Reports
     }
 
     /** The rows as values for a file, with a line of totals at the end if the report has totals. */
-    private static function table(array $report, array $rows): array
+    public static function table(array $report, array $rows): array
     {
         $keys = array_column($report['columns'], 'key');
         $line = static fn (array $row): array => array_map(static fn (string $key): mixed => $row[$key] ?? null, $keys);

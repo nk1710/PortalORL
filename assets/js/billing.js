@@ -89,7 +89,7 @@
     return [box, input];
   };
 
-  const addMedicine = (product) => {
+  const addMedicine = (product, copied = null) => {
     const existing = cart.find((line) => line.product.id === product.id);
     if (existing) {
       existing.strips.value = Number(existing.strips.value) + 1;
@@ -116,8 +116,8 @@
     const tabletRate = element("div", "small text-secondary");
     rate.append(element("div", "", product.price ? `₹${product.price}` : "–"), tabletRate);
     // With only loose tablets left, a strip cannot be sold.
-    const [stripsBox, strips] = quantityInput("Strips", product.name, product.stock > 0 || !product.stock_loose ? 1 : 0);
-    const [tabletsBox, tablets] = quantityInput("Tablets", product.name, "");
+    const [stripsBox, strips] = quantityInput("Strips", product.name, copied ? copied.strips : product.stock > 0 || !product.stock_loose ? 1 : 0);
+    const [tabletsBox, tablets] = quantityInput("Tablets", product.name, copied && copied.tablets ? copied.tablets : "");
     strips.max = product.stock;
     row.insertCell().append(stripsBox, tabletsBox);
     const amount = row.insertCell();
@@ -135,13 +135,15 @@
     remove.addEventListener("click", () => { cart.splice(cart.indexOf(line), 1); row.remove(); changed(); });
     row.insertCell().append(remove);
     cart.push(line);
-    strips.focus();
-    strips.select();
+    if (!copied) {
+      strips.focus();
+      strips.select();
+    }
     changed();
   };
 
   createPicker({
-    input: byId("search"), list: byId("results"), url: urls.medicines, onPick: addMedicine,
+    input: byId("search"), list: byId("results"), url: urls.medicines, onPick: (product) => addMedicine(product),
     describe: (item) => ({
       title: item.name + (item.schedule_type ? ` (Schedule ${item.schedule_type})` : ""),
       detail: `${item.company} ${item.pack_size} · ${item.price ? `₹${item.price}` : "no price yet"} · stock ${stockText(item.stock, item.stock_loose)}`,
@@ -150,8 +152,12 @@
   createPicker({
     input: byId("customer_search"), list: byId("customer_results"), url: urls.customers,
     describe: (item) => ({ title: item.name, detail: item.phone || "No phone" }),
-    onPick: (item) => { customerId = item.id; byId("chosen").textContent = `Chosen: ${item.name} ${item.phone}`; },
+    onPick: (item) => chooseCustomer(item),
   });
+  const chooseCustomer = (item) => {
+    customerId = item.id;
+    byId("chosen").textContent = `Chosen: ${item.name} ${item.phone || ""}`;
+  };
 
   const showCustomerType = () => {
     for (const type of ["existing", "new"]) {
@@ -209,5 +215,15 @@
   });
 
   setPrescription(false);
+  // The corrected bill starts with everything of the cancelled one.
+  if (form.dataset.copy) {
+    const copy = JSON.parse(form.dataset.copy);
+    for (const [id, value] of Object.entries(copy.fields)) byId(id).value = value;
+    if (copy.customer) {
+      byId("customer_type").value = "existing";
+      chooseCustomer(copy.customer);
+    }
+    for (const line of copy.lines) addMedicine(line.product, line);
+  }
   showCustomerType();
 })();

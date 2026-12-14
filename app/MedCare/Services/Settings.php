@@ -16,6 +16,8 @@ final class Settings
         'gst_number' => '',
         'default_gst_rate' => 500,
         'low_stock_level' => 10,
+        'bill_discount_rate' => 0,
+        'discount_editable' => false,
         'excel_mapping' => [],
     ];
 
