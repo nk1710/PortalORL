@@ -1,8 +1,11 @@
 <?php
+use MedCare\Branches;
+use MedCare\Services\BillDocument;
 use MedCare\Services\Billing;
 use MedCare\Services\Payments;
 use MedCare\Web;
 
+$brand = Branches::brand();
 $hasDiscount = (bool) $bill['discount'];
 $isCredit = $bill['payment_mode'] === Billing::CREDIT;
 ?>
@@ -17,24 +20,23 @@ $isCredit = $bill['payment_mode'] === Billing::CREDIT;
   </div>
 </div>
 <div class="panel slip">
-  <div class="slip-head border-bottom pb-3 mb-3">
+  <img class="slip-art" src="<?= asset("img/$brand/header.jpg") ?>" alt="<?= e(Branches::company()) ?>">
+  <div class="slip-body">
+  <div class="slip-date"><?= show_datetime($bill['bill_date']) ?></div>
+  <h2 class="slip-title">TAX INVOICE</h2>
+  <div class="slip-head">
     <div>
-      <img src="<?= asset('img/logo.png') ?>" alt="" height="70">
-      <div class="fw-semibold mt-2"><?= e($store['store_name']) ?></div>
-      <?php if ($store['store_address']): ?><div><?= e($store['store_address']) ?></div><?php endif ?>
-      <?php if ($store['store_phone']): ?><div>Phone: <?= e($store['store_phone']) ?></div><?php endif ?>
-      <div>GSTIN: <?= e($store['gst_number'] ?: '____________________') ?></div>
-    </div>
-    <div class="slip-details">
-      <h2>Tax invoice</h2>
-      <div>Bill no.: <strong><?= e($bill['bill_no']) ?></strong></div>
-      <div>Date: <?= show_datetime($bill['bill_date']) ?></div>
-      <div>Billed by: <strong><?= e($bill['username']) ?></strong><?= $bill['role'] === 'ADMIN' ? ' (Admin)' : '' ?></div>
-      <div>Customer: <?= e($bill['customer_name'] ?: 'Walk-in') ?></div>
+      <div>Customer: <strong><?= e($bill['customer_name'] ?: 'Walk-in') ?></strong></div>
       <?php if ($bill['customer_phone']): ?><div>Phone: <?= e($bill['customer_phone']) ?></div><?php endif ?>
       <?php if ($bill['bill_type']): ?><div><?= e($bill['bill_type'] . ($bill['patient_no'] ? ": {$bill['patient_no']}" : '')) ?></div><?php endif ?>
       <?php if ($bill['doctor_name']): ?><div>Doctor: <?= e($bill['doctor_name']) ?></div><?php endif ?>
       <?php if ($bill['prescription_ref']): ?><div>Prescription: <?= e($bill['prescription_ref']) ?></div><?php endif ?>
+    </div>
+    <div class="slip-details">
+      <div>Bill no.: <strong><?= e($bill['bill_no']) ?></strong></div>
+      <div>Branch: <?= e(Branches::label()) ?></div>
+      <div>Billed by: <?= e($bill['username']) ?><?= $bill['role'] === 'ADMIN' ? ' (Admin)' : '' ?></div>
+      <div>GSTIN: <?= e($store['gst_number'] ?: '____________________') ?></div>
     </div>
   </div>
   <div class="table-responsive"><table class="table table-sm">
@@ -69,6 +71,12 @@ $isCredit = $bill['payment_mode'] === Billing::CREDIT;
     </div>
   </div>
   <div class="small text-secondary mt-2">Prices include GST.</div>
+  </div>
+  <div class="slip-contact">
+    <?php if ($store['store_address']): ?><div><img src="<?= asset("img/$brand/pin.jpg") ?>" alt="Address"><?= e($store['store_address']) ?></div><?php endif ?>
+    <?php if ($store['store_phone']): ?><div class="text-nowrap"><img src="<?= asset("img/$brand/phone.jpg") ?>" alt="Phone"><?= e(BillDocument::phone($store['store_phone'])) ?></div><?php endif ?>
+  </div>
+  <img class="slip-art" src="<?= asset("img/$brand/footer.jpg") ?>" alt="">
 </div>
 <?php if ($isCredit): ?>
 <div class="panel no-print">

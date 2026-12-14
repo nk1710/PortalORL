@@ -9,7 +9,8 @@ $pin = ['type' => 'password', 'required' => true, 'inputmode' => 'numeric', 'aut
   <?= csrf() ?>
   <h2>Store details</h2>
   <div class="row g-3">
-    <?= field('store_name', 'Store name', $store['store_name'], ['required' => true, 'width' => 'col-md-6', 'maxlength' => 200]) ?>
+    <?= field('store_name', 'Store name', $store['store_name'], ['required' => true, 'width' => 'col-md-6', 'maxlength' => 200,
+        'help' => 'The heading on bills is always ' . MedCare\Branches::company() . '. Phone and address below are printed at the bottom of bills.']) ?>
     <?= field('store_phone', 'Phone', $store['store_phone'], ['type' => 'tel', 'width' => 'col-md-3', 'maxlength' => 20]) ?>
     <?= field('gst_number', 'GST number', $store['gst_number'], ['width' => 'col-md-3', 'minlength' => 15, 'maxlength' => 15]) ?>
     <?= field('store_address', 'Address', $store['store_address'], ['width' => 'col-md-6', 'maxlength' => 300]) ?>

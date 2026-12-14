@@ -10,7 +10,7 @@
 </head>
 <body>
 <div class="auth-card">
-  <img src="<?= asset('img/logo.png') ?>" alt="ORL International Hospital">
+  <img src="<?= asset('img/logo.png') ?>" alt="ORL International">
   <div class="panel">
     <h1 class="mb-2"><?= e($title) ?></h1>
     <p><?= e($message) ?></p>

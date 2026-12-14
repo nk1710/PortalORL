@@ -19,7 +19,7 @@ RewriteRule ^ index.php [L]
 </IfModule>
 
 <IfModule mod_headers.c>
-<FilesMatch "\.(css|js|png|ico)$">
+<FilesMatch "\.(css|js|png|jpg|ico)$">
 Header set Cache-Control "public, max-age=604800"
 Header set X-Content-Type-Options "nosniff"
 </FilesMatch>
