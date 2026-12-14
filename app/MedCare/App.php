@@ -100,6 +100,7 @@ final class App
         ['POST', '/admin/backup', self::ADMIN, [Admin::class, 'createBackup']],
         ['POST', '/admin/backup/upload', self::ADMIN, [Admin::class, 'uploadBackup']],
         ['POST', '/admin/backup/restore', self::ADMIN, [Admin::class, 'restoreBackup']],
+        ['POST', '/admin/empty', self::ADMIN, [Admin::class, 'startEmpty']],
         ['GET', '/admin/backup/{file}', self::ADMIN, [Admin::class, 'downloadBackup']],
         ['GET POST', '/admin/users', self::ADMIN, [Admin::class, 'users']],
         ['POST', '/admin/users/{id}', self::ADMIN, [Admin::class, 'editUser']],
@@ -175,8 +176,9 @@ final class App
         if (Web::user()) {
             self::backUpToday($store->db());
         }
-        // Restoring replaces the database file, so this one action gets the whole store.
-        return $function($function === [Admin::class, 'restoreBackup'] ? $store : $store->db(), ...$parts);
+        // These actions replace the database file, so they get the whole store.
+        $replaces = in_array($function, [[Admin::class, 'restoreBackup'], [Admin::class, 'startEmpty']], true);
+        return $function($replaces ? $store : $store->db(), ...$parts);
     }
 
     private static function sessionEnded(): Response

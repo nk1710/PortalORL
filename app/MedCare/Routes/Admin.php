@@ -135,6 +135,18 @@ final class Admin
         return Web::redirect('/login');
     }
 
+    /** Gets the store like restoreBackup(). */
+    public static function startEmpty(Store $store): Response
+    {
+        try {
+            Backup::startEmpty($store, Web::actor(), Request::form('branch_name'), Request::form('empty_pin'));
+            Web::flash('The pharmacy is empty now. The old data is in the list of backups as "Before empty". Please download it.');
+        } catch (AppError $error) {
+            Web::flashErrors($error);
+        }
+        return Web::redirect('/admin');
+    }
+
     // --- Users and audit log -------------------------------------------------------
 
     public static function users(Db $db): Response
