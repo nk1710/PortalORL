@@ -9,6 +9,15 @@ final class Kernel
     /** Address prefix => class with a static handle(string $path): Response. */
     private const MODULES = ['/medcare' => \MedCare\App::class, '/attendance' => \Attendance\App::class];
 
+    /**
+     * Attendance is closed until its staff list and rules are checked. Its data stays as it is.
+     * To open it for everybody, return true here. start-local.bat opens it on your own computer.
+     */
+    public static function isAttendanceOpen(): bool
+    {
+        return getenv('PORTAL_ATTENDANCE_OPEN') === '1';
+    }
+
     public static function run(): void
     {
         header_remove('X-Powered-By');
@@ -29,6 +38,9 @@ final class Kernel
     {
         foreach (self::MODULES as $prefix => $module) {
             if ($path === $prefix || str_starts_with($path, "$prefix/")) {
+                if ($prefix === '/attendance' && !self::isAttendanceOpen()) {
+                    return self::message('Coming soon', 'Attendance is not open yet.', 200);
+                }
                 return $module::handle(substr($path, strlen($prefix)) ?: '/');
             }
         }

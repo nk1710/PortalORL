@@ -4,6 +4,7 @@ setlocal
 cd /d "%~dp0"
 set "PORTAL_DATA_DIR=%~dp0local-data"
 set "PORTAL_SKIP_SETUP_KEY=1"
+set "PORTAL_ATTENDANCE_OPEN=1"
 set "PHP="
 for /d %%D in ("%APPDATA%\Local\lightning-services\php-8*") do if exist "%%D\bin\win64\php.exe" set "PHP=%%D\bin\win64"
 if not defined PHP (
