@@ -1,0 +1,100 @@
+<?php
+declare(strict_types=1);
+
+namespace Attendance\Routes;
+
+use Attendance\Month;
+use Attendance\Services\Files;
+use Attendance\Services\Payroll;
+use Attendance\Web;
+use MedCare\Branches;
+use MedCare\Db;
+use MedCare\FormReader;
+use MedCare\NotFoundError;
+use MedCare\Web as Shared;
+use Portal\Request;
+use Portal\Response;
+
+/** Pages of an admin for the monthly salaries. */
+final class PayrollPages
+{
+    public static function index(Db $db): Response
+    {
+        return Web::page('admin/salary', 'Salary', ['months' => Payroll::months($db)]);
+    }
+
+    private static function branch(): string
+    {
+        $branch = Request::query('branch');
+        return Branches::exists($branch) ? $branch : '';
+    }
+
+    public static function month(Db $db, string $month): Response
+    {
+        $state = Payroll::month($db, $month);
+        return Web::page('admin/salary_month', 'Salary ' . Month::name($month), ['month' => $month, 'state' => $state,
+            'branch' => self::branch(), 'slips' => Payroll::slips($db, $month, self::branch()),
+            'warnings' => ($state['status'] ?? '') === 'DRAFT' ? Payroll::warnings($db, $month) : []]);
+    }
+
+    public static function calculate(Db $db, string $month): Response
+    {
+        return Web::run(static function () use ($db, $month): void {
+            $missing = Payroll::calculate($db, Web::actor(), $month);
+            if ($missing) {
+                Shared::flash('No salary is entered for: ' . implode(', ', $missing) . '.', 'warning');
+            }
+        }, 'The salary of ' . Month::name($month) . ' was calculated.', "/admin/salary/$month");
+    }
+
+    public static function finalize(Db $db, string $month): Response
+    {
+        return Web::run(static fn () => Payroll::finalize($db, Web::actor(), $month),
+            'The salary is final. Employees can now see their payslips.', "/admin/salary/$month");
+    }
+
+    public static function reopen(Db $db, string $month): Response
+    {
+        return Web::run(static fn () => Payroll::reopen($db, Web::actor(), $month, Request::form('reason')),
+            'The month is open again. Employees cannot see its payslips until it is final.', "/admin/salary/$month");
+    }
+
+    public static function export(Db $db, string $month, string $list): Response
+    {
+        $branch = self::branch();
+        return AttendancePages::excel(Files::salaryList($db, $month, $list, $branch),
+            "$list-$month" . ($branch ? "-$branch" : ''));
+    }
+
+    public static function allPayslips(Db $db, string $month): Response
+    {
+        $slips = Payroll::slips($db, $month, self::branch());
+        if (!$slips) {
+            throw new NotFoundError('There are no payslips in this month.');
+        }
+        return Response::download(Files::payslips($slips), "payslips-$month.pdf", 'application/pdf', true);
+    }
+
+    public static function payslip(Db $db, int $id): Response
+    {
+        if (Request::method() === 'POST') {
+            return Web::run(static function () use ($db, $id): void {
+                $form = new FormReader();
+                $values = ['addition' => $form->money('addition', 'Addition', false, true) ?? 0,
+                    'addition_note' => $form->text('addition_note', 'Reason of the addition', false, 40),
+                    'deduction' => $form->money('deduction', 'Deduction', false, true) ?? 0,
+                    'deduction_note' => $form->text('deduction_note', 'Reason of the deduction', false, 40)];
+                $form->check();
+                Payroll::adjust($db, Web::actor(), $id, $values);
+            }, 'The payslip was changed.', "/admin/payslips/$id");
+        }
+        return Web::page('admin/payslip', 'Payslip', ['slip' => Payroll::slip($db, $id)]);
+    }
+
+    public static function payslipPdf(Db $db, int $id): Response
+    {
+        $slip = Payroll::slip($db, $id);
+        return Response::download(Files::payslips([$slip]), "payslip-{$slip['details']['code']}-{$slip['month']}.pdf",
+            'application/pdf', true);
+    }
+}

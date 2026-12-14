@@ -305,6 +305,7 @@ $check('non-PDF/Word bill download format is rejected', ValidationError::class,
 $_GET = [];
 
 unset($palwal, $arjun, $arjunDb, $import);
+require __DIR__ . '/attendance.php';
 $files = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($folder, FilesystemIterator::SKIP_DOTS),
     RecursiveIteratorIterator::CHILD_FIRST);
 foreach ($files as $file) {

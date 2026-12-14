@@ -14,12 +14,12 @@
   <h1>Staff portal</h1>
   <p class="text-secondary">Choose what you want to open.</p>
   <div class="portal-choices">
-    <div class="portal-card is-disabled" aria-disabled="true">
+    <a class="portal-card" href="/attendance">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3v3M17 3v3M4 9h16M5 5h14a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM9 14.5l2 2 4-4"/></svg>
       <span class="portal-name">Attendance</span>
-      <span>Staff attendance</span>
-      <span class="badge text-bg-light border">Coming soon</span>
-    </div>
+      <span>Attendance, leave, holidays and payslips</span>
+      <span class="portal-go">Open</span>
+    </a>
     <a class="portal-card" href="/medcare">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 20.5a5 5 0 0 1-7-7l7-7a5 5 0 0 1 7 7zM7 10l7 7M18 15v6M15 18h6"/></svg>
       <span class="portal-name">Pharmacy (MedCare)</span>

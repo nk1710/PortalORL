@@ -1,0 +1,44 @@
+<?php
+use Attendance\Services\Corrections;
+use Attendance\Services\Shifts;
+use MedCare\Branches;
+use MedCare\Clock;
+$today = Clock::today();
+$chosen = $day !== '' ? $days[$day] : null;
+$time = static fn (?string $value): string => $value ? substr($value, 11) : '';
+?>
+<div class="page-head">
+  <div><h1><?= e($employee['name']) ?></h1><span class="text-secondary"><?= e("{$employee['code']} · {$employee['department']} · " . Branches::label($employee['branch'])) ?></span></div>
+  <?= view('attendance/month_nav', ['address' => "/admin/attendance/{$employee['id']}", 'month' => $month]) ?>
+  <a class="btn btn-outline-primary" href="<?= hr_url("/admin/employees/{$employee['id']}") ?>">Employee details</a>
+</div>
+<?= view('attendance/totals', ['total' => $total]) ?>
+<?php if ($isFinal): ?><div class="alert alert-info py-2">The salary of this month is final, so the attendance cannot be changed.</div>
+<?php elseif ($chosen): ?>
+<form method="post" action="<?= hr_url("/admin/attendance/{$employee['id']}/correct") ?>" class="panel" id="correct">
+  <?= csrf() ?><input type="hidden" name="day" value="<?= e($day) ?>">
+  <h2>Change <?= show_date($day) ?></h2>
+  <div class="row g-3">
+    <?= choice('status', 'What counts', Corrections::STATUSES, $chosen['correction']['status'] ?? 'TIMES', 'col-md-4') ?>
+    <?= field('in_time', 'In time', $time($chosen['in']), ['type' => 'time', 'width' => 'col-6 col-md-2', 'data-only' => 'TIMES']) ?>
+    <?= field('out_time', 'Out time', $time($chosen['out']), ['type' => 'time', 'width' => 'col-6 col-md-2', 'data-only' => 'TIMES']) ?>
+    <?= field('reason', 'Reason', '', ['required' => true, 'maxlength' => 300, 'width' => 'col-md-4']) ?>
+    <div class="col-12"><button class="btn btn-primary">Save</button>
+      <a class="btn btn-outline-secondary" href="<?= e(hr_url("/admin/attendance/{$employee['id']}", ['month' => $month])) ?>">Cancel</a></div>
+  </div>
+</form>
+<?php endif ?>
+<div class="panel"><div class="table-responsive"><table class="table align-middle mb-0">
+  <thead><tr><th>Day</th><th>In</th><th>Out</th><th class="num">Hours</th><th class="num">Extra</th><th>Shift</th><th>Status</th><th>All punches</th><th></th></tr></thead>
+  <?php foreach ($days as $date => $result): if ($date > $today && $result['status'] === '') { continue; } ?>
+  <tr<?= $date === $day ? ' class="table-active"' : '' ?>>
+    <td class="text-nowrap"><?= e((new DateTimeImmutable($date))->format('d M, D')) ?></td>
+    <td><?= e($time($result['in']) ?: '–') ?></td><td><?= e($time($result['out']) ?: '–') ?></td>
+    <td class="num"><?= hours($result['minutes']) ?></td><td class="num"><?= hours($result['extra']) ?></td>
+    <td class="text-nowrap"><?= e(Shifts::label($result['shift'])) ?></td>
+    <td><?= view('attendance/day_status', ['result' => $result]) ?></td>
+    <td class="small text-secondary"><?= e(implode(' ', $punches[$date] ?? [])) ?></td>
+    <td class="text-end"><?php if (!$isFinal && $date <= $today): ?><a class="btn btn-sm btn-outline-primary" href="<?= e(hr_url("/admin/attendance/{$employee['id']}", ['month' => $month, 'day' => $date])) ?>#correct">Change</a><?php endif ?></td>
+  </tr>
+  <?php endforeach ?>
+</table></div></div>
