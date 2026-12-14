@@ -16,6 +16,15 @@ document.addEventListener("submit", (event) => {
   }
 });
 
+// The firewall of the hosting refuses uploads with a name such as "Oct'26.xlsx", so the file is sent with a plain name.
+document.addEventListener("formdata", (event) => {
+  [...event.formData].forEach(([field, value]) => {
+    if (value instanceof File && value.name) {
+      event.formData.set(field, value, value.name.replace(/[^A-Za-z0-9 ._()-]/g, "-"));
+    }
+  });
+});
+
 // The "Back" button can show the page as it was left, with its buttons disabled.
 window.addEventListener("pageshow", (event) => {
   if (event.persisted) document.querySelectorAll("button[data-sent]").forEach((button) => { button.disabled = false; });
