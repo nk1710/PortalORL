@@ -21,6 +21,7 @@ use MedCare\Services\Products;
 use MedCare\Services\Purchases;
 use MedCare\Services\Reports;
 use MedCare\Services\Returns;
+use MedCare\Services\Settings;
 use MedCare\Services\Stock;
 use MedCare\Services\Users;
 use MedCare\Store;
@@ -172,6 +173,7 @@ foreach (glob(__DIR__ . '/../app/MedCare/migrations/00[1-7]*.sql') as $sql) {
     $oldDb->exec('INSERT INTO schema_version VALUES (' . (int) basename($sql) . ", '')");
 }
 $oldDb->exec("
+    INSERT INTO settings (key, value) VALUES ('store_name', '\"ORL International Hospital - Palwal\"');
     INSERT INTO users (username, password_hash, role, created_at) VALUES ('u', 'x', 'ADMIN', '');
     INSERT INTO products (name, mrp, created_at) VALUES ('Old', 1000, '');
     INSERT INTO batches (product_id, batch_no, loose_quantity, purchase_price) VALUES (1, 'B', 4, 600);
@@ -192,6 +194,7 @@ $check('the update keeps the stock and the noted loose units', [9, 4, 9, 4], arr
     'SELECT quantity_on_hand, loose_quantity, (SELECT SUM(quantity) FROM stock_ledger), '
     . '(SELECT SUM(loose) FROM stock_ledger) FROM batches')));
 $check('the updated database is healthy', true, $oldDb->isHealthy());
+$check('the store name is now the pharmacy', 'ORL International Pharmacy - Palwal', Settings::get($oldDb, 'store_name'));
 unset($oldDb);
 
 // Backup and restore
@@ -207,12 +210,21 @@ $check('the data before the restore is kept', 1, count(array_filter(Backup::all(
 // Branches: separate data and staff, single shared admin and PIN
 $check('the three locations', ['Palwal', 'Arjun Nagar', 'CR Park'], array_values(Branches::ALL));
 $check('every location has an address the router accepts', [], preg_grep('/^[a-z]+$/D', array_keys(Branches::ALL), PREG_GREP_INVERT));
+foreach (Branches::ALL as $slug => $label) {
+    foreach (['logo.png', 'icon.ico', 'header.jpg', 'footer.jpg', 'pin.jpg', 'phone.jpg'] as $image) {
+        $check("$label has $image", true, is_file(__DIR__ . '/../assets/img/' . Branches::brand($slug) . "/$image"));
+    }
+}
+$check('Palwal is the pharmacy, the others are the clinic', ['ORL International Pharmacy', 'ORL International Clinic',
+    'ORL International Clinic'], array_map(Branches::company(...), array_keys(Branches::ALL)));
 $palwalDb = $store->db();
 Users::create($palwalDb, $actor, 'palwal_staff', 'palwal-pass', 'STAFF');
 unset($store, $palwalDb);
 
 $arjun = new Store('arjunnagar');
 $arjunDb = $arjun->db();
+$check('a branch prints its own address and phone', [true, '9311449825'],
+    [str_contains(Settings::get($arjunDb, 'store_address'), 'Arjun Nagar'), Settings::get($arjunDb, 'store_phone')]);
 $check('second branch is ready without repeating setup', true, Users::isSetupDone($arjunDb));
 $check('second branch starts with its own empty products', 0, (int) $arjunDb->value('SELECT COUNT(*) FROM products'));
 $check('shared admin can log in to second branch', 'ADMIN',
@@ -278,6 +290,7 @@ BillDocument::writeWord($doc, $docxFile);
 $pdfBytes = (string) file_get_contents($pdfFile);
 $check('bill PDF starts with PDF header and ends with EOF', true,
     str_starts_with($pdfBytes, '%PDF-1.4') && str_contains($pdfBytes, '%%EOF') && str_contains($pdfBytes, 'Paracetamol'));
+$check('the phone is written as on the letterhead', '+91 - 7428 122 152', BillDocument::phone('7428122152'));
 $zip = new ZipArchive();
 $zipOk = $zip->open($docxFile) === true;
 $docXml = $zipOk ? (string) $zip->getFromName('word/document.xml') : '';

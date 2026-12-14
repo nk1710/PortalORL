@@ -3,14 +3,14 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Staff portal · ORL International Hospital</title>
+  <title>Staff portal · ORL International</title>
   <link rel="icon" href="<?= asset('img/icon.ico') ?>">
   <link rel="stylesheet" href="<?= asset('vendor/bootstrap.min.css') ?>">
   <link rel="stylesheet" href="<?= asset('css/medcare.css') ?>">
 </head>
 <body>
 <div class="portal">
-  <img class="portal-logo" src="<?= asset('img/logo.png') ?>" alt="ORL International Hospital">
+  <img class="portal-logo" src="<?= asset('img/logo.png') ?>" alt="ORL International">
   <h1>Staff portal</h1>
   <p class="text-secondary">Choose what you want to open.</p>
   <div class="portal-choices">

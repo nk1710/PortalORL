@@ -99,12 +99,21 @@ h2 { font-size: 1.08rem; color: var(--navy); font-weight: 600; }
   .bill-lines .quantity-column { width: 76px; min-width: 76px; }
 }
 
-/* Bill slip */
-.slip-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+/* Bill slip, on the letterhead of the branch */
+.slip { padding: 0; overflow: hidden; display: flex; flex-direction: column; }
+.slip-art { display: block; width: 100%; height: auto; }
+.slip-body { flex: 1 0 auto; padding: 0 5.7% 18px; }
+.slip-date { text-align: right; font-weight: 600; }
+.slip-title { text-align: center; text-decoration: underline; text-underline-offset: 3px; color: #1f242d; font-weight: 700; margin: 10px 0 18px; }
+.slip-contact { display: flex; justify-content: space-between; align-items: center; gap: 8px 24px; padding: 10px 5.7%; font-weight: 600; font-size: .88rem; }
+.slip-contact div { display: flex; align-items: center; gap: 8px; }
+.slip-contact img { width: 26px; height: 26px; flex: none; }
+.slip-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 16px; }
 .slip-details { text-align: right; }
 .slip-totals { display: grid; grid-template-columns: 7fr 5fr; gap: 24px; }
 @media screen and (max-width: 767.98px) {
-  .slip-head { flex-direction: column; }
+  .slip-head { flex-direction: column; gap: 4px; }
+  .slip-contact { flex-direction: column; align-items: flex-start; }
   .slip-details { text-align: left; }
   .slip-totals { grid-template-columns: 1fr; gap: 0; }
 }
@@ -140,4 +149,10 @@ a.portal-card:hover, a.portal-card:focus-visible { border-color: var(--teal); bo
   body { background: #fff; }
   main { padding: 0; }
   .panel { border: 0; padding: 0; }
+  /* The letterhead reaches the paper edge; the footer is at the bottom of the last page. */
+  .slip { page: bill; min-height: 288mm; margin: 0; border-radius: 0; overflow: visible; }
+  .slip-contact { font-size: .8rem; }
+  .slip-contact, .slip-totals, .slip tr { break-inside: avoid; }
 }
+@page bill { size: A4; margin: 10mm 0 6mm; }
+@page bill:first { margin-top: 0; }

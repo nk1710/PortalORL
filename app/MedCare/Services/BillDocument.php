@@ -16,6 +16,31 @@ final class BillDocument
     private const PAGE_HEIGHT = 842;
     private const MARGIN = 36;
     private const CONTENT_WIDTH = 523; // 595 - 2 * 36
+    /** Letterhead images of the brand in assets/img/<brand>, drawn over the whole page width. Heights in points. */
+    private const HEADER_HEIGHT = 128;
+    private const BAR_HEIGHT = 26;
+    /** Widths of the PDF fonts Helvetica and Helvetica-Bold, from space to ~, in thousandths. */
+    private const REGULAR_WIDTHS = [
+        278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556,
+        556, 556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556, 1015, 667, 667, 722, 722, 667,
+        611, 778, 722, 278, 500, 667, 556, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667,
+        667, 611, 278, 278, 278, 469, 556, 333, 556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500,
+        222, 833, 556, 556, 556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584,
+    ];
+    private const BOLD_WIDTHS = [
+        278, 333, 474, 556, 556, 889, 722, 238, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556,
+        556, 556, 556, 556, 556, 556, 556, 333, 333, 584, 584, 584, 611, 975, 722, 722, 722, 722, 667,
+        611, 778, 722, 278, 556, 722, 611, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667,
+        667, 611, 333, 278, 333, 584, 556, 333, 556, 611, 556, 611, 556, 333, 611, 611, 278, 278, 556,
+        278, 889, 611, 611, 611, 611, 389, 556, 333, 611, 556, 778, 556, 556, 500, 389, 280, 389, 584,
+    ];
+    /** Fill and border of table headings */
+    private const TABLE_COLOURS = [
+        'pharmacy' => ['0.97 0.93 0.93', '0.88 0.82 0.83'],
+        'clinic' => ['0.91 0.97 0.96', '0.78 0.88 0.88'],
+    ];
+    private const WORD_FILLS = ['pharmacy' => 'F9EEEE', 'clinic' => 'E8F7F5'];
+    private const IMAGES = ['header', 'footer', 'pin', 'phone'];
 
     public static function load(Db $db, int $id): array
     {
@@ -30,6 +55,36 @@ final class BillDocument
             'discount_rate' => Units::divideHalfUp($bill['discount'] * Units::RATE_SCALE, $bill['subtotal'] ?: 1),
             'balance' => Payments::balance($db, $id),
         ];
+    }
+
+    /** "7428122152" as it is written on the letterhead. */
+    public static function phone(string $digits): string
+    {
+        return preg_replace('/^([0-9]{4})([0-9]{3})([0-9]{3})$/D', '+91 - $1 $2 $3', $digits);
+    }
+
+    private static function image(string $name): string
+    {
+        return PORTAL_ROOT . '/assets/img/' . Branches::brand() . "/$name.jpg";
+    }
+
+    /** The lines above the table: the customer on the left and the bill on the right. */
+    private static function details(array $doc): array
+    {
+        $bill = $doc['bill'];
+        $left = [
+            'Customer: ' . ($bill['customer_name'] ?: 'Walk-in'),
+            $bill['customer_phone'] ? 'Phone: ' . $bill['customer_phone'] : '',
+            $bill['bill_type'] . ($bill['bill_type'] && $bill['patient_no'] ? ': ' . $bill['patient_no'] : ''),
+            $bill['doctor_name'] ? 'Doctor: ' . $bill['doctor_name'] : '',
+            $bill['prescription_ref'] ? 'Prescription: ' . $bill['prescription_ref'] : '',
+        ];
+        return [array_values(array_filter($left, static fn (string $line): bool => $line !== '')), [
+            'Bill no.: ' . $bill['bill_no'],
+            'Branch: ' . $doc['branch'],
+            'Billed by: ' . $bill['username'] . ($bill['role'] === 'ADMIN' ? ' (Admin)' : ''),
+            'GSTIN: ' . ($doc['store']['gst_number'] ?: '____________________'),
+        ]];
     }
 
     public static function filename(array $bill, string $format): string
@@ -50,6 +105,10 @@ final class BillDocument
         $balance = $doc['balance'];
         $hasDiscount = (bool) $bill['discount'];
         $isCredit = $bill['payment_mode'] === Billing::CREDIT;
+
+        $address = $store['store_address'] ? self::wrapText($store['store_address'], 350, 9) : [];
+        // Nothing of the bill may be lower than this.
+        $bottom = self::BAR_HEIGHT + max(24, 11 * count($address)) + 24;
 
         $pages = [];
         $stream = '';
@@ -96,55 +155,26 @@ final class BillDocument
             $stream .= sprintf("q %s RG %.2F w %.2F %.2F m %.2F %.2F l S Q\n", $rgb, $width, $x1, $y1, $x2, $y2);
         };
 
-        // Header block
-        $leftY = $y - 12;
-        $drawText(self::MARGIN, $leftY, (string) $store['store_name'], 13, true, 'left', '0.12 0.10 0.42');
-        $leftY -= 14;
-        $drawText(self::MARGIN, $leftY, 'Branch: ' . $doc['branch'], 9, true, 'left', '0.00 0.44 0.51');
-        $leftY -= 12;
-        if ($store['store_address']) {
-            foreach (self::wrapText((string) $store['store_address'], 260, 9) as $line) {
-                $drawText(self::MARGIN, $leftY, $line, 9);
-                $leftY -= 12;
-            }
-        }
-        if ($store['store_phone']) {
-            $drawText(self::MARGIN, $leftY, 'Phone: ' . $store['store_phone'], 9);
-            $leftY -= 12;
-        }
-        $drawText(self::MARGIN, $leftY, 'GSTIN: ' . ($store['gst_number'] ?: '____________________'), 9);
-        $leftY -= 12;
-
+        // Letterhead
+        $stream .= self::pdfImage('header', 0, self::PAGE_HEIGHT - self::HEADER_HEIGHT, self::PAGE_WIDTH, self::HEADER_HEIGHT);
         $rightX = self::PAGE_WIDTH - self::MARGIN;
-        $rightY = $y - 12;
-        $drawText($rightX, $rightY, 'TAX INVOICE', 13, true, 'right', '0.00 0.44 0.51');
-        $rightY -= 15;
-        $meta = [
-            'Bill no.: ' . $bill['bill_no'],
-            'Date: ' . Clock::displayDatetime($bill['bill_date']),
-            'Billed by: ' . $bill['username'] . ($bill['role'] === 'ADMIN' ? ' (Admin)' : ''),
-            'Customer: ' . ($bill['customer_name'] ?: 'Walk-in'),
-        ];
-        if ($bill['customer_phone']) {
-            $meta[] = 'Phone: ' . $bill['customer_phone'];
-        }
-        if ($bill['bill_type']) {
-            $meta[] = $bill['bill_type'] . ($bill['patient_no'] ? ': ' . $bill['patient_no'] : '');
-        }
-        if ($bill['doctor_name']) {
-            $meta[] = 'Doctor: ' . $bill['doctor_name'];
-        }
-        if ($bill['prescription_ref']) {
-            $meta[] = 'Prescription: ' . $bill['prescription_ref'];
-        }
-        foreach ($meta as $line) {
-            $drawText($rightX, $rightY, $line, 9, str_starts_with($line, 'Bill no.:'), 'right');
-            $rightY -= 12;
-        }
+        $y = self::PAGE_HEIGHT - self::HEADER_HEIGHT - 12;
+        $drawText($rightX, $y, Clock::displayDatetime($bill['bill_date']), 9, true, 'right');
+        $y -= 22;
+        $title = 'TAX INVOICE';
+        $half = self::estimateWidth($title, 12, true) / 2;
+        $drawText(self::PAGE_WIDTH / 2 - $half, $y, $title, 12, true);
+        $drawLine(self::PAGE_WIDTH / 2 - $half, $y - 3, self::PAGE_WIDTH / 2 + $half, $y - 3, '0.12 0.14 0.18', 0.9);
+        $y -= 24;
 
-        $y = min($leftY, $rightY) - 6;
-        $drawLine(self::MARGIN, $y, self::PAGE_WIDTH - self::MARGIN, $y, '0.78 0.82 0.87', 0.9);
-        $y -= 14;
+        [$left, $right] = self::details($doc);
+        foreach ($left as $index => $line) {
+            $drawText(self::MARGIN, $y - 12 * $index, $line, 9, $index === 0);
+        }
+        foreach ($right as $index => $line) {
+            $drawText($rightX, $y - 12 * $index, $line, 9, $index === 0, 'right');
+        }
+        $y -= 12 * max(count($left), count($right)) + 4;
 
         // Medicine table definition
         $cols = $hasDiscount
@@ -174,7 +204,7 @@ final class BillDocument
             ];
 
         $drawTableHeader = static function () use (&$y, $cols, $drawRect, $drawText): void {
-            $drawRect(self::MARGIN, $y - 16, self::CONTENT_WIDTH, 18, '0.92 0.96 0.96', '0.82 0.86 0.90');
+            $drawRect(self::MARGIN, $y - 16, self::CONTENT_WIDTH, 18, ...self::TABLE_COLOURS[Branches::brand()]);
             $x = self::MARGIN;
             foreach ($cols as [$label, $width, $align]) {
                 $tx = $align === 'right' ? $x + $width - 4 : $x + 4;
@@ -189,7 +219,7 @@ final class BillDocument
         foreach ($items as $item) {
             $nameLines = self::wrapText((string) $item['label'], $cols[0][1] - 8, 8);
             $rowHeight = max(16, count($nameLines) * 10 + 6);
-            if ($y - $rowHeight < self::MARGIN + 20) {
+            if ($y - $rowHeight < $bottom) {
                 $newPage();
                 $drawText(self::MARGIN, $y - 10, 'Bill ' . $bill['bill_no'] . ' (continued)', 10, true, 'left', '0.12 0.10 0.42');
                 $y -= 20;
@@ -241,8 +271,8 @@ final class BillDocument
         }
 
         // Totals + GST breakup section
-        $neededHeight = max(count($gst) * 15 + 45, 130);
-        if ($y - $neededHeight < self::MARGIN) {
+        $neededHeight = max(count($gst) * 15 + 45, 175);
+        if ($y - $neededHeight < $bottom) {
             $newPage();
         }
         $y -= 14;
@@ -250,7 +280,7 @@ final class BillDocument
         // Left: GST breakup
         $gstCols = [['GST rate', 58, 'left'], ['Taxable', 68, 'right'], ['CGST', 62, 'right'], ['SGST', 62, 'right']];
         $gstY = $y;
-        $drawRect(self::MARGIN, $gstY - 16, 250, 16, '0.94 0.96 0.98', '0.82 0.86 0.90');
+        $drawRect(self::MARGIN, $gstY - 16, 250, 16, ...self::TABLE_COLOURS[Branches::brand()]);
         $gx = self::MARGIN;
         foreach ($gstCols as [$label, $width, $align]) {
             $drawText($align === 'right' ? $gx + $width - 4 : $gx + 4, $gstY - 11, $label, 8, true, $align, '0.12 0.10 0.42');
@@ -311,7 +341,27 @@ final class BillDocument
         $drawText(self::MARGIN, $footerY, 'Prices include GST.', 8, false, 'left', '0.35 0.39 0.48');
 
         $pages[] = $stream;
+
+        // Address, phone and colour bar at the bottom of every page
+        $stream = self::pdfImage('footer', 0, 0, self::PAGE_WIDTH, self::BAR_HEIGHT);
+        $middle = ($bottom - 10 + self::BAR_HEIGHT) / 2;
+        if ($address) {
+            $stream .= self::pdfImage('pin', self::MARGIN, $middle - 10, 20, 20);
+            foreach ($address as $index => $line) {
+                $drawText(self::MARGIN + 26, $middle - 3 + 11 * ((count($address) - 1) / 2 - $index), $line, 9, true);
+            }
+        }
+        if ($store['store_phone']) {
+            $stream .= self::pdfImage('phone', 445, $middle - 10, 20, 20);
+            $drawText(471, $middle - 3, self::phone($store['store_phone']), 9, true);
+        }
+        $pages = array_map(static fn (string $page): string => $page . $stream, $pages);
         self::writePdfFile($pages, $file);
+    }
+
+    private static function pdfImage(string $name, float $x, float $y, float $width, float $height): string
+    {
+        return sprintf("q %.2F 0 0 %.2F %.2F %.2F cm /%s Do Q\n", $width, $height, $x, $y, $name);
     }
 
     private static function writePdfFile(array $pageStreams, string $file): void
@@ -323,12 +373,21 @@ final class BillDocument
 
         $kids = [];
         $nextId = 5;
+        $images = '';
+        foreach (self::IMAGES as $name) {
+            $data = (string) file_get_contents(self::image($name));
+            [$width, $height] = getimagesizefromstring($data);
+            $images .= "/$name $nextId 0 R ";
+            $objects[$nextId++] = "<< /Type /XObject /Subtype /Image /Width $width /Height $height "
+                . '/ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ' . strlen($data)
+                . " >>\nstream\n$data\nendstream";
+        }
         foreach ($pageStreams as $stream) {
             $pageId = $nextId++;
             $contentId = $nextId++;
             $kids[] = "$pageId 0 R";
             $objects[$pageId] = '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' . self::PAGE_WIDTH . ' ' . self::PAGE_HEIGHT
-                . '] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ' . $contentId . ' 0 R >>';
+                . '] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> /XObject << ' . $images . '>> >> /Contents ' . $contentId . ' 0 R >>';
             $objects[$contentId] = "<< /Length " . strlen($stream) . " >>\nstream\n$stream\nendstream";
         }
         $objects[2] = '<< /Type /Pages /Kids [' . implode(' ', $kids) . '] /Count ' . count($kids) . ' >>';
@@ -373,19 +432,12 @@ final class BillDocument
 
     private static function estimateWidth(string $text, int $size, bool $bold): float
     {
-        $factor = $bold ? 0.56 : 0.52;
-        $units = 0.0;
-        $len = strlen($text);
-        for ($i = 0; $i < $len; $i++) {
-            $ch = $text[$i];
-            $units += match (true) {
-                str_contains('ilI1.,:;|! ', $ch) => 0.30,
-                str_contains('MWmw@%', $ch) => 0.85,
-                ctype_upper($ch) => 0.68,
-                default => $factor,
-            };
+        $widths = $bold ? self::BOLD_WIDTHS : self::REGULAR_WIDTHS;
+        $units = 0;
+        foreach (str_split($text) as $character) {
+            $units += $widths[ord($character) - 32] ?? 600;
         }
-        return $units * $size;
+        return $units * $size / 1000;
     }
 
     /** @return list<string> */
@@ -421,9 +473,6 @@ final class BillDocument
             throw new \RuntimeException('The Word document cannot be written.');
         }
 
-        $logoFile = PORTAL_ROOT . '/assets/img/logo.png';
-        $hasLogo = is_file($logoFile);
-
         $head = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' . "\n";
         $package = 'http://schemas.openxmlformats.org/package/2006';
         $office = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -432,28 +481,41 @@ final class BillDocument
         $zip->addFromString('[Content_Types].xml', $head . "<Types xmlns=\"$package/content-types\">"
             . '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
             . '<Default Extension="xml" ContentType="application/xml"/>'
-            . ($hasLogo ? '<Default Extension="png" ContentType="image/png"/>' : '')
+            . '<Default Extension="jpg" ContentType="image/jpeg"/>'
             . '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>'
+            . '<Override PartName="/word/header1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/>'
+            . '<Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>'
             . '</Types>');
         $zip->addFromString('_rels/.rels', $head . "<Relationships xmlns=\"$package/relationships\">"
             . "<Relationship Id=\"rId1\" Type=\"$office/officeDocument\" Target=\"word/document.xml\"/></Relationships>");
 
-        $docRels = $hasLogo
-            ? "<Relationship Id=\"rId1\" Type=\"$office/image\" Target=\"media/logo.png\"/>"
-            : '';
-        $zip->addFromString('word/_rels/document.xml.rels', $head
-            . "<Relationships xmlns=\"$package/relationships\">$docRels</Relationships>");
-        if ($hasLogo) {
-            $zip->addFile($logoFile, 'word/media/logo.png');
+        $zip->addFromString('word/_rels/document.xml.rels', $head . "<Relationships xmlns=\"$package/relationships\">"
+            . "<Relationship Id=\"rIdHeader\" Type=\"$office/header\" Target=\"header1.xml\"/>"
+            . "<Relationship Id=\"rIdFooter\" Type=\"$office/footer\" Target=\"footer1.xml\"/></Relationships>");
+        $imageRels = '';
+        foreach (self::IMAGES as $name) {
+            $zip->addFile(self::image($name), "word/media/$name.jpg");
+            $imageRels .= "<Relationship Id=\"$name\" Type=\"$office/image\" Target=\"media/$name.jpg\"/>";
         }
-
-        $zip->addFromString('word/document.xml', $head . self::wordDocumentXml($doc, $wml, $hasLogo));
+        foreach (['header1', 'footer1'] as $part) {
+            $zip->addFromString("word/_rels/$part.xml.rels", $head
+                . "<Relationships xmlns=\"$package/relationships\">$imageRels</Relationships>");
+        }
+        $namespaces = "xmlns:w=\"$wml\" xmlns:r=\"$office\" "
+            . 'xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" '
+            . 'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
+            . 'xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"';
+        $zip->addFromString('word/header1.xml', "$head<w:hdr $namespaces>"
+            . self::wordBanner('header', self::HEADER_HEIGHT) . '</w:hdr>');
+        $zip->addFromString('word/footer1.xml', "$head<w:ftr $namespaces>" . self::wordContact($doc['store'])
+            . self::wordBanner('footer', self::BAR_HEIGHT) . '</w:ftr>');
+        $zip->addFromString('word/document.xml', $head . self::wordDocumentXml($doc, $namespaces));
         if (!$zip->close()) {
             throw new \RuntimeException('The Word document cannot be written.');
         }
     }
 
-    private static function wordDocumentXml(array $doc, string $wml, bool $hasLogo): string
+    private static function wordDocumentXml(array $doc, string $namespaces): string
     {
         $bill = $doc['bill'];
         $store = $doc['store'];
@@ -463,39 +525,13 @@ final class BillDocument
         $hasDiscount = (bool) $bill['discount'];
         $isCredit = $bill['payment_mode'] === Billing::CREDIT;
 
-        $leftLines = [
-            self::wordParagraph($store['store_name'], bold: true, size: 24, color: '1E196A'),
-            self::wordParagraph('Branch: ' . $doc['branch'], bold: true, size: 18, color: '007181'),
-        ];
-        if ($store['store_address']) {
-            $leftLines[] = self::wordParagraph($store['store_address'], size: 18);
+        [$left, $right] = self::details($doc);
+        $leftLines = $rightLines = [];
+        foreach ($left as $index => $line) {
+            $leftLines[] = self::wordParagraph($line, bold: $index === 0);
         }
-        if ($store['store_phone']) {
-            $leftLines[] = self::wordParagraph('Phone: ' . $store['store_phone'], size: 18);
-        }
-        $leftLines[] = self::wordParagraph('GSTIN: ' . ($store['gst_number'] ?: '____________________'), size: 18);
-        if ($hasLogo) {
-            array_unshift($leftLines, self::wordLogoParagraph());
-        }
-
-        $rightLines = [
-            self::wordParagraph('Tax invoice', bold: true, size: 24, color: '007181', align: 'right'),
-            self::wordParagraph('Bill no.: ' . $bill['bill_no'], bold: true, size: 18, align: 'right'),
-            self::wordParagraph('Date: ' . Clock::displayDatetime($bill['bill_date']), size: 18, align: 'right'),
-            self::wordParagraph('Billed by: ' . $bill['username'] . ($bill['role'] === 'ADMIN' ? ' (Admin)' : ''), size: 18, align: 'right'),
-            self::wordParagraph('Customer: ' . ($bill['customer_name'] ?: 'Walk-in'), size: 18, align: 'right'),
-        ];
-        if ($bill['customer_phone']) {
-            $rightLines[] = self::wordParagraph('Phone: ' . $bill['customer_phone'], size: 18, align: 'right');
-        }
-        if ($bill['bill_type']) {
-            $rightLines[] = self::wordParagraph($bill['bill_type'] . ($bill['patient_no'] ? ': ' . $bill['patient_no'] : ''), size: 18, align: 'right');
-        }
-        if ($bill['doctor_name']) {
-            $rightLines[] = self::wordParagraph('Doctor: ' . $bill['doctor_name'], size: 18, align: 'right');
-        }
-        if ($bill['prescription_ref']) {
-            $rightLines[] = self::wordParagraph('Prescription: ' . $bill['prescription_ref'], size: 18, align: 'right');
+        foreach ($right as $index => $line) {
+            $rightLines[] = self::wordParagraph($line, bold: $index === 0, align: 'right');
         }
 
         $headerTable = '<w:tbl><w:tblPr><w:tblW w:w="10466" w:type="dxa"/><w:tblBorders>'
@@ -584,19 +620,20 @@ final class BillDocument
             . '<w:tc><w:tcPr><w:tcW w:w="266" w:type="dxa"/></w:tcPr><w:p/></w:tc>'
             . '<w:tc><w:tcPr><w:tcW w:w="5100" w:type="dxa"/></w:tcPr>' . $totalsXml . '</w:tc></w:tr></w:tbl>';
 
-        return "<w:document xmlns:w=\"$wml\" "
-            . 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" '
-            . 'xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" '
-            . 'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
-            . 'xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">'
-            . '<w:body>'
+        return "<w:document $namespaces><w:body>"
+            . self::wordParagraph(Clock::displayDatetime($bill['bill_date']), bold: true, align: 'right')
+            . self::wordParagraph('TAX INVOICE', bold: true, size: 24, align: 'center', underline: true)
+            . self::wordParagraph('', size: 12)
             . $headerTable
             . self::wordParagraph('', size: 12)
             . $itemsTable
             . self::wordParagraph('', size: 12)
             . $bottomTable
             . self::wordParagraph('Prices include GST.', size: 16, color: '5A637A')
-            . '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="720" w:right="720" w:bottom="720" w:left="720"/></w:sectPr>'
+            . '<w:sectPr><w:headerReference w:type="first" r:id="rIdHeader"/>'
+            . '<w:footerReference w:type="default" r:id="rIdFooter"/><w:footerReference w:type="first" r:id="rIdFooter"/>'
+            . '<w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="720" w:right="720" w:bottom="720" w:left="720" '
+            . 'w:header="0" w:footer="0" w:gutter="0"/><w:titlePg/></w:sectPr>'
             . '</w:body></w:document>';
     }
 
@@ -617,7 +654,7 @@ final class BillDocument
 
         foreach ($cols as [$label, $width, $align]) {
             $xml .= "<w:tc><w:tcPr><w:tcW w:w=\"$width\" w:type=\"dxa\"/>"
-                . '<w:shd w:val="clear" w:color="auto" w:fill="EAF4F5"/></w:tcPr>'
+                . '<w:shd w:val="clear" w:color="auto" w:fill="' . self::WORD_FILLS[Branches::brand()] . '"/></w:tcPr>'
                 . self::wordParagraph($label, bold: true, size: 16, color: '1E196A', align: $align) . '</w:tc>';
         }
         $xml .= '</w:tr>';
@@ -634,33 +671,60 @@ final class BillDocument
     }
 
     private static function wordParagraph(string $text, bool $bold = false, int $size = 18,
-                                          string $color = '1F242D', string $align = 'left'): string
+                                          string $color = '1F242D', string $align = 'left',
+                                          bool $underline = false): string
     {
-        $jc = $align === 'right' ? '<w:jc w:val="right"/>' : '';
-        $pPr = "<w:pPr>{$jc}<w:spacing w:before=\"20\" w:after=\"20\"/></w:pPr>";
+        $jc = $align === 'left' ? '' : "<w:jc w:val=\"$align\"/>";
+        $pPr = "<w:pPr><w:spacing w:before=\"20\" w:after=\"20\"/>$jc</w:pPr>";
         if ($text === '') {
             return "<w:p>$pPr</w:p>";
         }
         $rPr = '<w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/>'
             . ($bold ? '<w:b/>' : '')
-            . "<w:color w:val=\"$color\"/><w:sz w:val=\"$size\"/></w:rPr>";
+            . "<w:color w:val=\"$color\"/><w:sz w:val=\"$size\"/>"
+            . ($underline ? '<w:u w:val="single"/>' : '') . '</w:rPr>';
         return "<w:p>$pPr<w:r>$rPr<w:t xml:space=\"preserve\">" . self::xmlEscape($text) . '</w:t></w:r></w:p>';
     }
 
-    private static function wordLogoParagraph(): string
+    /** An image over the whole page width, beyond the page margins. */
+    private static function wordBanner(string $name, int $height): string
     {
-        // 160x48 px approx in EMUs (1 px ~ 9525 EMU)
-        $cx = 1524000;
-        $cy = 457200;
-        return '<w:p><w:pPr><w:spacing w:before="0" w:after="60"/></w:pPr><w:r><w:drawing>'
-            . '<wp:inline distT="0" distB="0" distL="0" distR="0">'
-            . "<wp:extent cx=\"$cx\" cy=\"$cy\"/><wp:docPr id=\"1\" name=\"Logo\"/>"
+        return '<w:p><w:pPr><w:spacing w:before="0" w:after="0"/><w:ind w:left="-720" w:right="-720"/></w:pPr>'
+            . self::wordImage($name, self::PAGE_WIDTH, $height) . '</w:p>';
+    }
+
+    /** Address and phone above the colour bar. */
+    private static function wordContact(array $store): string
+    {
+        $cells = [
+            [500, $store['store_address'] ? 'pin' : '', ''], [6766, '', (string) $store['store_address']],
+            [500, $store['store_phone'] ? 'phone' : '', ''], [2700, '', self::phone((string) $store['store_phone'])],
+        ];
+        $grid = $row = '';
+        foreach ($cells as [$width, $image, $text]) {
+            $grid .= "<w:gridCol w:w=\"$width\"/>";
+            $row .= "<w:tc><w:tcPr><w:tcW w:w=\"$width\" w:type=\"dxa\"/><w:vAlign w:val=\"center\"/></w:tcPr>"
+                . ($image ? '<w:p>' . self::wordImage($image, 20, 20) . '</w:p>' : self::wordParagraph($text, bold: true))
+                . '</w:tc>';
+        }
+        return '<w:tbl><w:tblPr><w:tblW w:w="10466" w:type="dxa"/><w:tblLayout w:type="fixed"/>'
+            . '<w:tblCellMar><w:left w:w="20" w:type="dxa"/><w:right w:w="20" w:type="dxa"/></w:tblCellMar></w:tblPr>'
+            . "<w:tblGrid>$grid</w:tblGrid><w:tr>$row</w:tr></w:tbl>";
+    }
+
+    /** Width and height are in points. */
+    private static function wordImage(string $name, int $width, int $height): string
+    {
+        $id = array_search($name, self::IMAGES, true) + 1;
+        [$cx, $cy] = [$width * 12700, $height * 12700];
+        return '<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">'
+            . "<wp:extent cx=\"$cx\" cy=\"$cy\"/><wp:docPr id=\"$id\" name=\"$name\"/>"
             . '<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">'
-            . '<pic:pic><pic:nvPicPr><pic:cNvPr id="0" name="logo.png"/><pic:cNvPicPr/></pic:nvPicPr>'
-            . '<pic:blipFill><a:blip r:embed="rId1"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>'
+            . "<pic:pic><pic:nvPicPr><pic:cNvPr id=\"$id\" name=\"$name.jpg\"/><pic:cNvPicPr/></pic:nvPicPr>"
+            . "<pic:blipFill><a:blip r:embed=\"$name\"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>"
             . "<pic:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"$cx\" cy=\"$cy\"/></a:xfrm>"
             . '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>'
-            . '</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>';
+            . '</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>';
     }
 
     private static function xmlEscape(string $text): string

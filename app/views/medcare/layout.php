@@ -20,6 +20,7 @@ $navigation = [
 $user = Web::user();
 $branchSlug = Branches::current();
 $branchLabel = Branches::label();
+$brand = Branches::brand();
 ?>
 <!doctype html>
 <html lang="en">
@@ -28,7 +29,7 @@ $branchLabel = Branches::label();
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="csrf-token" content="<?= e(Web::csrfToken()) ?>">
   <title><?= e($title) ?> · <?= e($branchLabel) ?> · <?= App::NAME ?></title>
-  <link rel="icon" href="<?= asset('img/icon.ico') ?>">
+  <link rel="icon" href="<?= asset("img/$brand/icon.ico") ?>">
   <link rel="stylesheet" href="<?= asset('vendor/bootstrap.min.css') ?>">
   <link rel="stylesheet" href="<?= asset('css/medcare.css') ?>">
   <script src="<?= asset('vendor/bootstrap.bundle.min.js') ?>" defer></script>
@@ -39,12 +40,12 @@ $branchLabel = Branches::label();
   <header class="topbar no-print d-lg-none">
     <button class="btn btn-outline-primary" type="button" data-bs-toggle="offcanvas" data-bs-target="#menu" aria-controls="menu">Menu</button>
     <span class="branch-pill"><?= e($branchLabel) ?></span>
-    <img src="<?= asset('img/logo.png') ?>" alt="<?= e($store['store_name']) ?>">
+    <img src="<?= asset("img/$brand/logo.png") ?>" alt="<?= e($store['store_name']) ?>">
   </header>
   <div class="layout">
     <aside class="sidebar offcanvas-lg offcanvas-start" id="menu" tabindex="-1" aria-label="Menu">
       <div class="brand">
-        <img src="<?= asset('img/logo.png') ?>" alt="<?= e($store['store_name']) ?>">
+        <img src="<?= asset("img/$brand/logo.png") ?>" alt="<?= e($store['store_name']) ?>">
         <button class="btn-close d-lg-none" type="button" data-bs-dismiss="offcanvas" data-bs-target="#menu" aria-label="Close"></button>
       </div>
       <div class="branch-bar">
@@ -80,7 +81,7 @@ $branchLabel = Branches::label();
   </div>
 <?php else: ?>
   <div class="auth-card">
-    <img src="<?= asset('img/logo.png') ?>" alt="<?= e($store['store_name']) ?>">
+    <img src="<?= asset("img/$brand/logo.png") ?>" alt="<?= e($store['store_name']) ?>">
     <?= view('medcare/messages') ?>
     <?= $content ?>
     <p class="text-center"><a href="/medcare">Choose branch</a> · <a href="/">All services</a></p>
