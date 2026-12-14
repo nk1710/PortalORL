@@ -8,10 +8,13 @@ use PDO;
 /** SQLite connection, transactions and versioned migrations. */
 final class Db
 {
+    private const MIGRATIONS = __DIR__ . '/migrations';
+
     private PDO $pdo;
     private bool $inTransaction = false;
 
-    public function __construct(public readonly string $file)
+    /** @param string $migrations folder with the structure of the database; each module has its own */
+    public function __construct(public readonly string $file, private string $migrations = self::MIGRATIONS)
     {
         $this->pdo = new PDO("sqlite:$file", null, null, [
             PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
@@ -123,19 +126,19 @@ final class Db
     }
 
     /** @return array<int, string> version => file */
-    private static function migrations(): array
+    private static function migrations(string $folder): array
     {
         $files = [];
-        foreach (glob(__DIR__ . '/migrations/*.sql') ?: [] as $file) {
+        foreach (glob("$folder/*.sql") ?: [] as $file) {
             $files[(int) basename($file)] = $file;
         }
         ksort($files);
         return $files;
     }
 
-    public static function latestVersion(): int
+    public static function latestVersion(string $folder = self::MIGRATIONS): int
     {
-        return (int) array_key_last(self::migrations());
+        return (int) array_key_last(self::migrations($folder));
     }
 
     public function version(): int
@@ -147,7 +150,7 @@ final class Db
     /** Applies every pending migration, each in its own transaction. */
     public function migrate(): void
     {
-        if ($this->version() > self::latestVersion()) {
+        if ($this->version() > self::latestVersion($this->migrations)) {
             throw new ValidationError('The database was created by a newer version of the application.');
         }
         $this->pdo->exec('CREATE TABLE IF NOT EXISTS schema_version ('
@@ -155,7 +158,7 @@ final class Db
         // Rebuilding a table needs foreign keys off; they are checked before each commit.
         $this->pdo->exec('PRAGMA foreign_keys = OFF');
         try {
-            foreach (self::migrations() as $number => $file) {
+            foreach (self::migrations($this->migrations) as $number => $file) {
                 $this->transaction(function () use ($number, $file): void {
                     // Checked here, because another request may have done it meanwhile.
                     if ($number <= $this->version()) {

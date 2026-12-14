@@ -1,0 +1,39 @@
+/* Attendance & salary. The theme comes from medcare.css. */
+.filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 14px; }
+.filters .form-select, .filters .form-control { width: auto; min-width: 150px; }
+.month-nav { display: flex; align-items: center; gap: 10px; }
+.month-nav strong { min-width: 130px; text-align: center; }
+.net-salary { font-size: 1.3rem; text-align: right; margin: 14px 0 4px; color: var(--navy); }
+.shift-name { min-width: 110px; }
+.decide { display: flex; gap: 6px; justify-content: flex-end; }
+.decide input { min-width: 130px; max-width: 170px; }
+
+/* Status of a day: letters in the month table, words in the lists */
+.day-code, .day-badge { display: inline-block; border-radius: 5px; font-weight: 600; background: #e9ecf2; color: #39415a; }
+.day-code { min-width: 23px; padding: 2px 1px; text-align: center; font-size: .74rem; }
+.day-badge { padding: 2px 8px; font-size: .82rem; white-space: nowrap; }
+.day-p, .day-in { background: #dcf1e4; color: #17613a; }
+.day-hp, .day-wp { background: #bfe5cd; color: #0f4d2c; }
+.day-a { background: #fbdedb; color: #9a2018; }
+.day-mp { background: #ffe7bf; color: #7a4a00; }
+.day-hd { background: #fff3cf; color: #6d5200; }
+.day-l, .day-hl { background: #dbe7fb; color: #1d448a; }
+.day-u { background: #ece0f7; color: #5b2a8a; }
+.day-h { background: #d5eef1; color: #00525e; }
+.day-code.is-late { box-shadow: inset 0 -3px 0 #d9822b; }
+.day-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 14px; font-size: .84rem; color: var(--muted); }
+
+/* Wide tables keep the name visible while they scroll sideways. */
+.month-table { font-size: .84rem; white-space: nowrap; }
+.month-table :is(th, td) { padding: 5px 1px; text-align: center; vertical-align: middle; }
+.month-table :is(th, td).num { text-align: right; padding-right: 6px; padding-left: 6px; }
+.month-table th.is-sunday { color: #9a2018; }
+.sticky-name { position: sticky; left: 0; z-index: 1; background: #fff; min-width: 150px; }
+.month-table .sticky-name, .roster-table .sticky-name { text-align: left; padding-right: 12px; }
+.roster-table :is(th, td) { padding-left: 4px; padding-right: 4px; }
+.roster-table select { min-width: 108px; padding-left: 6px; padding-right: 22px; background-position: right 5px center; }
+@media (max-width: 575.98px) {
+  .sticky-name { min-width: 118px; white-space: normal; }
+  .filters > * { flex: 1 1 140px; }
+  .day-badge { white-space: normal; }
+}

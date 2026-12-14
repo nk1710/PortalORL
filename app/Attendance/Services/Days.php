@@ -1,0 +1,350 @@
+<?php
+declare(strict_types=1);
+
+namespace Attendance\Services;
+
+use MedCare\Clock;
+use MedCare\Db;
+
+/**
+ * Turns punches, roster, leave and holidays into one result per employee and day.
+ *
+ * A night shift belongs to the day on which it starts. Nothing of this is stored: the result
+ * always follows from the data. Only payslips keep a copy.
+ */
+final class Days
+{
+    /** Short texts for the tables, and what they mean */
+    public const LABELS = [
+        'P' => 'Present', 'HD' => 'Half day', 'A' => 'Absent', 'MP' => 'Missing punch', 'IN' => 'Working now',
+        'L' => 'Paid leave', 'HL' => 'Half day leave', 'U' => 'Leave without pay', 'H' => 'Holiday', 'WO' => 'Day off',
+        'HP' => 'Worked on a holiday', 'WP' => 'Worked on a day off',
+    ];
+    public const ANY_WEEK_DAY = 7;
+    /** Punches this close together are one person holding the finger twice. */
+    private const SAME_PUNCH_MINUTES = 5;
+    private const MAX_DUTY_MINUTES = 16 * 60;
+    /** Costs for grouping punches, see duties() */
+    private const LONELY_PUNCH = 720;
+    private const SHIFT_CHANGE = 30;
+    /** Earlier punches are read too, so that a row of nights is not cut in the middle. */
+    private const DAYS_BEFORE = 10;
+    private const MINUTES_WITHOUT_SHIFT = 480;
+
+    /** @return array<int, array<string, array>> employee id => day => result, sorted by name */
+    public static function between(Db $db, string $from, string $to, ?int $employeeId = null): array
+    {
+        // Days off depend on the whole week.
+        $start = (new \DateTimeImmutable($from))->modify('monday this week')->format('Y-m-d');
+        $end = (new \DateTimeImmutable($to))->modify('sunday this week')->format('Y-m-d');
+        $settings = Settings::all($db);
+        $shifts = Shifts::all($db);
+        $grouped = static function (string $sql, array $params) use ($db, $employeeId): array {
+            $groups = [];
+            if ($employeeId !== null) {
+                $sql .= ' AND employee_id = ?';
+                $params[] = $employeeId;
+            }
+            foreach ($db->all($sql, $params) as $row) {
+                $groups[$row['employee_id']][] = $row;
+            }
+            return $groups;
+        };
+        $punches = $grouped('SELECT employee_id, at FROM punches WHERE at >= ? AND at < ?',
+            [Clock::addDays($start, -self::DAYS_BEFORE), Clock::addDays($end, 3)]);
+        $roster = $grouped('SELECT * FROM roster WHERE day BETWEEN ? AND ?', [$start, $end]);
+        $corrections = $grouped('SELECT * FROM corrections WHERE day BETWEEN ? AND ?', [$start, $end]);
+        $leave = $grouped("SELECT * FROM (SELECT d.*, r.kind FROM leave_days d JOIN leave_requests r "
+            . "ON r.id = d.request_id AND r.status = 'APPROVED') WHERE day BETWEEN ? AND ?", [$start, $end]);
+        $holidays = Holidays::between($db, $start, $end);
+
+        $result = [];
+        $employees = $db->all('SELECT * FROM employees WHERE joined_on <= ? AND (left_on IS NULL OR left_on >= ?)'
+            . ($employeeId === null ? '' : ' AND id = ?') . ' ORDER BY name COLLATE NOCASE, id',
+            [$to, $from, ...($employeeId === null ? [] : [$employeeId])]);
+        foreach ($employees as $employee) {
+            $id = $employee['id'];
+            $facts = ['duties' => [], 'leave' => [], 'holidays' => [],
+                'roster' => array_column($roster[$id] ?? [], 'shift_id', 'day'),
+                'corrections' => array_column($corrections[$id] ?? [], null, 'day')];
+            $own = array_filter($shifts, static fn (array $shift): bool
+                => $shift['department_id'] === $employee['department_id'] && $shift['active']);
+            foreach (self::duties(self::afterBreak(array_column($punches[$id] ?? [], 'at'), $start), $own) as $duty) {
+                $facts['duties'][substr($duty[0], 0, 10)][] = $duty;
+            }
+            foreach ($leave[$id] ?? [] as $row) {
+                $facts['leave'][$row['day']][$row['kind']] = $row['halves'];
+            }
+            foreach ($holidays as $holiday) {
+                if ($holiday['branch'] === '' || $holiday['branch'] === $employee['branch']) {
+                    $facts['holidays'][$holiday['day']] = $holiday['name'];
+                }
+            }
+            $days = $week = [];
+            for ($day = $start; $day <= $end; $day = Clock::addDays($day, 1)) {
+                $week[$day] = self::day($employee, $day, $facts, $shifts, $settings);
+                if (count($week) === 7) {
+                    $days += self::daysOff($employee, $week);
+                    $week = [];
+                }
+            }
+            $result[$id] = array_filter($days, static fn (string $day): bool => $day >= $from && $day <= $to,
+                ARRAY_FILTER_USE_KEY);
+        }
+        return $result;
+    }
+
+    /** Leaves out the punches before the first long break, because their duty may have started even earlier. */
+    private static function afterBreak(array $punches, string $start): array
+    {
+        sort($punches);
+        foreach ($punches as $index => $punch) {
+            if ($punch >= $start) {
+                break;
+            }
+            if ($index && strtotime($punch) - strtotime($punches[$index - 1]) > self::MAX_DUTY_MINUTES * 60) {
+                return array_slice($punches, $index);
+            }
+        }
+        return $punches;
+    }
+
+    /**
+     * Groups punches into duties.
+     *
+     * The machine does not know whether a punch is "in" or "out". Counting in pairs would turn all
+     * following nights into days after one forgotten punch. Therefore the grouping that fits the
+     * shifts of the department best is used: it has the fewest lonely punches, times near the start
+     * and end of a shift, and few changes between shifts.
+     *
+     * @param list<string> $punches
+     * @param list<array> $shifts shifts of the department
+     * @return list<array{string, string, int}> first punch, last punch, number of punches
+     */
+    public static function duties(array $punches, array $shifts): array
+    {
+        sort($punches);
+        $times = $texts = [];
+        foreach ($punches as $punch) {
+            $minute = intdiv(strtotime($punch), 60);
+            if (!$times || $minute - end($times) >= self::SAME_PUNCH_MINUTES) {
+                $times[] = $minute;
+                $texts[] = $punch;
+            }
+        }
+        $count = count($times);
+        $shifts = array_map(static fn (array $shift): array => [Shifts::minutes($shift['starts_at']), $shift['minutes']],
+            array_values($shifts));
+        // $best[punch][shift of the duty before] = [costs, punch and shift of the step before]
+        $best = array_fill(0, $count + 1, []);
+        $best[0][-1] = [0, null, null];
+        for ($from = 0; $from < $count; $from++) {
+            foreach ($best[$from] as $previous => [$cost]) {
+                for ($to = $from; $to < $count && $times[$to] - $times[$from] <= self::MAX_DUTY_MINUTES; $to++) {
+                    foreach (self::dutyCosts($times[$from], $times[$to], $shifts, $previous) as $shift => $more) {
+                        // With equal costs the lonely punch is the last one: people start with an "in".
+                        $sum = $cost + $more + ($from === $to ? ($count - $from) / 1000 : 0);
+                        if (!isset($best[$to + 1][$shift]) || $sum < $best[$to + 1][$shift][0]) {
+                            $best[$to + 1][$shift] = [$sum, $from, $previous];
+                        }
+                    }
+                }
+            }
+        }
+        $duties = [];
+        $position = $count;
+        $shift = null;
+        foreach ($best[$count] as $key => $step) {
+            $shift = $shift === null || $step[0] < $best[$count][$shift][0] ? $key : $shift;
+        }
+        while ($position > 0) {
+            [, $from, $previous] = $best[$position][$shift];
+            array_unshift($duties, [$texts[$from], $texts[$position - 1], $position - $from]);
+            [$position, $shift] = [$from, $previous];
+        }
+        return $duties;
+    }
+
+    /**
+     * How badly two punches fit each shift, in minutes.
+     *
+     * @param list<array{int, int}> $shifts start and length in minutes
+     * @return array<int, int> index of the shift => costs
+     */
+    private static function dutyCosts(int $in, int $out, array $shifts, int $previous): array
+    {
+        if ($in === $out) {
+            return [$previous => self::LONELY_PUNCH];
+        }
+        if (!$shifts) {
+            return [-1 => abs($out - $in - self::MINUTES_WITHOUT_SHIFT)];
+        }
+        $clock = Shifts::minutes(date('H:i', $in * 60));
+        $costs = [];
+        foreach ($shifts as $index => [$start, $length]) {
+            $late = ($clock - $start + 2160) % 1440 - 720; // between -720 and 719
+            $costs[$index] = abs($late) + abs($out - $in + $late - $length)
+                + ($previous >= 0 && $previous !== $index ? self::SHIFT_CHANGE : 0);
+        }
+        return $costs;
+    }
+
+    private static function day(array $employee, string $day, array $facts, array $shifts, array $settings): array
+    {
+        $result = ['status' => '', 'paid' => 0, 'worked' => 0, 'leave' => 0, 'in' => null, 'out' => null,
+            'minutes' => 0, 'late' => 0, 'early' => 0, 'extra' => 0, 'extra_halves' => 0, 'shift' => null,
+            'holiday' => $facts['holidays'][$day] ?? '', 'is_off' => false,
+            'correction' => $facts['corrections'][$day] ?? null];
+        if ($day < $employee['joined_on'] || ($employee['left_on'] !== null && $day > $employee['left_on'])) {
+            return $result;
+        }
+        $result['is_off'] = array_key_exists($day, $facts['roster']) ? $facts['roster'][$day] === null
+            : (int) (new \DateTimeImmutable($day))->format('w') === $employee['week_off'];
+        $result['shift'] = $shifts[$facts['roster'][$day] ?? $employee['shift_id'] ?? 0] ?? null;
+        $correction = $result['correction'];
+        $fixedStatus = $correction && $correction['status'] !== 'TIMES' ? $correction['status'] : '';
+
+        $duties = $facts['duties'][$day] ?? [];
+        if ($correction && $fixedStatus === '') {
+            $isNextDay = $correction['out_time'] <= $correction['in_time'];
+            $duties = [["$day {$correction['in_time']}",
+                ($isNextDay ? Clock::addDays($day, 1) : $day) . " {$correction['out_time']}", 2]];
+        }
+        if ($duties) {
+            $result = self::measure($result, $duties, $employee, $shifts, $settings);
+        }
+        $isMissing = $duties && $result['minutes'] === 0;
+        if ($fixedStatus !== '') {
+            $result = ['worked' => ['P' => 2, 'HD' => 1][$fixedStatus] ?? 0, 'late' => 0, 'early' => 0] + $result;
+            $isMissing = false;
+            if ($fixedStatus === 'A' || $fixedStatus === 'WO') {
+                return ['status' => $fixedStatus, 'paid' => $fixedStatus === 'WO' ? 2 : 0] + $result;
+            }
+        }
+
+        if ($result['is_off'] || $result['holiday'] !== '') {
+            // The day is paid anyway. Work on it can be paid in addition.
+            $status = $result['holiday'] !== '' ? ['H', 'HP'] : ['WO', 'WP'];
+            return ['status' => $status[$result['worked'] ? 1 : 0], 'paid' => 2, 'extra_halves' => $result['worked'],
+                'late' => 0, 'early' => 0] + $result;
+        }
+        $leave = $facts['leave'][$day] ?? [];
+        $result['leave'] = min($leave['PAID'] ?? 0, 2 - $result['worked']);
+        $result['paid'] = $result['worked'] + $result['leave'];
+        $today = Clock::today();
+        if (!$duties && !$leave && !$correction && $day >= $today) {
+            return $result; // nothing is known yet
+        }
+        // Until the shift must be over, a short time only means that the person is still at work.
+        $length = $result['shift']['minutes'] ?? self::MINUTES_WITHOUT_SHIFT;
+        $isRunning = !$correction && $duties && $result['worked'] < 2
+            && time() - strtotime($result['in']) < ($length + 240) * 60;
+        $result['status'] = match (true) {
+            $result['worked'] === 2 => 'P',
+            $isRunning => 'IN',
+            $result['leave'] === 2 => 'L',
+            $result['leave'] === 1 => 'HL',
+            $isMissing => 'MP',
+            $result['worked'] === 1 => 'HD',
+            isset($leave['UNPAID']) => 'U',
+            default => 'A',
+        };
+        return $isRunning ? ['early' => 0] + $result : $result;
+    }
+
+    /** Compares the duties of a day with its shift. */
+    private static function measure(array $result, array $duties, array $employee, array $shifts, array $settings): array
+    {
+        $result['in'] = $duties[0][0];
+        $day = substr($result['in'], 0, 10);
+        [, $last, $count] = $duties[count($duties) - 1];
+        $result['out'] = $count > 1 ? $last : null;
+        foreach ($duties as [$first, $last]) {
+            $result['minutes'] += intdiv(strtotime($last) - strtotime($first), 60);
+        }
+        $shift = $result['shift'] ??= self::nearestShift($shifts, $employee['department_id'], substr($result['in'], 11));
+        $length = $shift['minutes'] ?? self::MINUTES_WITHOUT_SHIFT;
+        $result['worked'] = match (true) {
+            $result['minutes'] === 0 => 0,
+            $result['minutes'] * 100 >= $length * $settings['full_day_percent'] => 2,
+            $result['minutes'] * 100 >= $length * $settings['half_day_percent'] => 1,
+            default => 0,
+        };
+        $result['extra'] = max(0, $result['minutes'] - $length);
+        if ($shift) {
+            $begin = strtotime("$day {$shift['starts_at']}");
+            $late = intdiv(strtotime($result['in']) - $begin, 60);
+            $result['late'] = $late > $settings['grace_minutes'] ? $late : 0;
+            if ($count > 1 && count($duties) === 1) {
+                $result['early'] = max(0, intdiv($begin + $length * 60 - strtotime($result['out']), 60));
+            }
+        }
+        return $result;
+    }
+
+    /** The shift of the department that starts closest to this time. */
+    private static function nearestShift(array $shifts, int $departmentId, string $time): ?array
+    {
+        $best = null;
+        $bestDistance = PHP_INT_MAX;
+        foreach ($shifts as $shift) {
+            if ($shift['department_id'] !== $departmentId || !$shift['active']) {
+                continue;
+            }
+            $distance = abs(Shifts::minutes($time) - Shifts::minutes($shift['starts_at']));
+            if ($distance < $bestDistance) {
+                [$best, $bestDistance] = [$shift, $distance];
+            }
+        }
+        return $best;
+    }
+
+    /**
+     * Weekly day off. Without a fixed day, the first absence of a week counts as the day off.
+     * Somebody who was absent on all other days of the week does not get the day off paid.
+     */
+    private static function daysOff(array $employee, array $week): array
+    {
+        $came = $hasDayOff = false;
+        $absent = [];
+        foreach ($week as $day => $result) {
+            $came = $came || $result['worked'] || $result['leave'] || in_array($result['status'], ['MP', 'IN'], true);
+            $hasDayOff = $hasDayOff || $result['is_off'] || $result['status'] === 'WO';
+            if ($result['status'] === 'A' && !$result['correction']) {
+                $absent[] = $day;
+            }
+        }
+        if ($absent && $came && !$hasDayOff && $employee['week_off'] === self::ANY_WEEK_DAY) {
+            $week[$absent[0]] = ['status' => 'WO', 'paid' => 2] + $week[$absent[0]];
+        } elseif ($absent && !$came) {
+            foreach ($week as $day => $result) {
+                if ($result['status'] === 'WO' && !$result['correction']) {
+                    $week[$day] = ['status' => 'A', 'paid' => 0] + $result;
+                }
+            }
+        }
+        return $week;
+    }
+
+    /** Adds up the days of one employee. All days are in halves, times in minutes. */
+    public static function totals(array $days, array $settings): array
+    {
+        $total = ['worked' => 0, 'paid' => 0, 'leave' => 0, 'absent' => 0, 'off' => 0, 'holidays' => 0,
+            'extra_halves' => 0, 'lates' => 0, 'minutes' => 0, 'extra' => 0, 'missing' => 0, 'late_cut' => 0];
+        foreach ($days as $day) {
+            foreach (['worked', 'paid', 'leave', 'extra_halves', 'minutes', 'extra'] as $key) {
+                $total[$key] += $day[$key];
+            }
+            $total['lates'] += $day['late'] > 0 ? 1 : 0;
+            $total['missing'] += $day['status'] === 'MP' ? 1 : 0;
+            $total['off'] += in_array($day['status'], ['WO', 'WP'], true) ? 2 : 0;
+            $total['holidays'] += in_array($day['status'], ['H', 'HP'], true) ? 2 : 0;
+            $total['absent'] += in_array($day['status'], ['', 'IN'], true) ? 0 : 2 - $day['paid'];
+        }
+        if ($settings['lates_per_half_day'] > 0) {
+            $total['late_cut'] = min($total['paid'], intdiv($total['lates'], $settings['lates_per_half_day']));
+            $total['paid'] -= $total['late_cut'];
+        }
+        return $total;
+    }
+}
