@@ -131,8 +131,10 @@ final class App
         self::$currentPath = $match[2] ?? '/';
         Branches::setCurrent($branch);
 
-        $store = new Store($branch);
+        // Always the session first and then the lock of the store. Otherwise a request that replaces the database
+        // and another one of the same browser would wait for each other forever.
         Web::startSession(self::$currentPath === '/alerts');
+        $store = new Store($branch);
         // The database is always taken from the store, because a restore replaces it.
         Web::loadUser($store->db(), $branch);
         try {
