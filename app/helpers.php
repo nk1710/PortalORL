@@ -50,6 +50,38 @@ function branch_url(string $branch, string $path = '/'): string
     return '/medcare/' . $branch . ($path === '/' ? '' : $path);
 }
 
+/** Address of a page of the attendance module. */
+function hr_url(string $path, array $query = []): string
+{
+    $query = array_filter($query, static fn ($value): bool => $value !== null && $value !== '');
+    return '/attendance' . ($path === '/' ? '' : $path) . ($query ? '?' . http_build_query($query) : '');
+}
+
+/** Half days as days: 3 becomes "1.5". */
+function days(int $halves): string
+{
+    return ($halves < 0 ? '-' : '') . intdiv(abs($halves), 2) . ($halves % 2 ? '.5' : '');
+}
+
+/** Minutes as "7:05", or a dash. */
+function hours(int $minutes): string
+{
+    return $minutes > 0 ? sprintf('%d:%02d', intdiv($minutes, 60), $minutes % 60) : '–';
+}
+
+/** A label with a list. $options is value => text. */
+function choice(string $name, string $label, array $options, int|string|null $value = '', string $width = 'col-md-4',
+                string $help = ''): string
+{
+    $html = '';
+    foreach ($options as $key => $text) {
+        $html .= '<option value="' . e($key) . '"' . selected((string) $key === (string) $value) . '>' . e($text) . '</option>';
+    }
+    return '<div class="' . e($width) . '"><label class="form-label" for="' . e($name) . '">' . e($label) . '</label>'
+        . '<select class="form-select" id="' . e($name) . '" name="' . e($name) . '">' . $html . '</select>'
+        . ($help ? '<div class="form-text">' . e($help) . '</div>' : '') . '</div>';
+}
+
 function money(?int $paise): string
 {
     return e(Units::formatMoney($paise));

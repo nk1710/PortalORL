@@ -7,7 +7,7 @@ namespace Portal;
 final class Kernel
 {
     /** Address prefix => class with a static handle(string $path): Response. */
-    private const MODULES = ['/medcare' => \MedCare\App::class];
+    private const MODULES = ['/medcare' => \MedCare\App::class, '/attendance' => \Attendance\App::class];
 
     public static function run(): void
     {

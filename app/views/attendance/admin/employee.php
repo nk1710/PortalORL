@@ -1,0 +1,77 @@
+<?php
+use Attendance\Month;
+use Attendance\Services\Employees;
+use Attendance\Services\Shifts;
+use MedCare\Branches;
+use MedCare\Units;
+use Portal\Request;
+$isNew = $id === null;
+$opening = $employee['leave_opening'] === null ? '' : days($employee['leave_opening']);
+?>
+<div class="page-head"><h1><?= $isNew ? 'New employee' : e($employee['name']) ?></h1>
+  <?php if (!$isNew): ?><a class="btn btn-outline-primary" href="<?= hr_url("/admin/attendance/$id") ?>">Attendance</a><?php endif ?></div>
+<form method="post" class="panel">
+  <?= csrf() ?>
+  <h2>Person and work</h2>
+  <div class="row g-3">
+    <?= field('name', 'Name', $employee['name'], ['required' => true, 'maxlength' => 100]) ?>
+    <?= field('code', 'Employee ID', $employee['code'], ['required' => true, 'maxlength' => 20, 'help' => 'Also the user name for the employee portal']) ?>
+    <?= field('device_code', 'Biometric ID', $employee['device_code'], ['maxlength' => 30, 'help' => 'The number of the employee in the biometric machine']) ?>
+    <?= choice('branch', 'Branch', Branches::ALL, $employee['branch']) ?>
+    <div class="col-md-4"><label class="form-label required" for="department_id">Department</label>
+      <select class="form-select" id="department_id" name="department_id" required data-department><option value="">Please choose</option>
+        <?php foreach ($departments as $key => $label): ?><option value="<?= $key ?>"<?= selected((string) $key === (string) $employee['department_id']) ?>><?= e($label) ?></option><?php endforeach ?></select></div>
+    <?= field('designation', 'Designation', $employee['designation'], ['maxlength' => 100]) ?>
+    <div class="col-md-4"><label class="form-label" for="shift_id">Usual shift</label>
+      <select class="form-select" id="shift_id" name="shift_id"><option value="0">Changes: choose by the first punch</option>
+        <?php foreach ($shifts as $key => $shift): if (!$shift['active'] && (string) $key !== (string) $employee['shift_id']) { continue; } ?>
+        <option value="<?= $key ?>" data-department="<?= $shift['department_id'] ?>"<?= selected((string) $key === (string) $employee['shift_id']) ?>><?= e($shift['department'] . ': ' . Shifts::label($shift)) ?></option><?php endforeach ?></select></div>
+    <?= choice('week_off', 'Weekly day off', Employees::WEEK_OFF, $employee['week_off']) ?>
+    <?= field('phone', 'Mobile', $employee['phone'], ['inputmode' => 'tel']) ?>
+    <?= field('joined_on', 'Joining date', $employee['joined_on'], ['type' => 'date', 'required' => true]) ?>
+    <?php if (!$isNew): ?><?= field('left_on', 'Last working day', $employee['left_on'], ['type' => 'date', 'help' => 'Only when the employee leaves']) ?><?php endif ?>
+  </div>
+  <?php if ($isNew): ?>
+  <h2 class="mt-4">Salary per month</h2>
+  <div class="row g-3">
+    <?= field('gross', 'Gross', Request::form('gross'), ['required' => true, 'inputmode' => 'decimal']) ?>
+    <?= field('basic', 'Basic', Request::form('basic'), ['inputmode' => 'decimal', 'help' => 'Leave empty for ' . Units::formatRate($settings['basic_rate']) . '% of the gross']) ?>
+  </div>
+  <?php endif ?>
+  <h2 class="mt-4">PF, ESIC and bank</h2>
+  <div class="row g-3">
+    <div class="col-md-4 d-flex align-items-end gap-4">
+      <div class="form-check"><input class="form-check-input" type="checkbox" id="has_pf" name="has_pf"<?= checked((bool) $employee['has_pf']) ?>><label class="form-check-label" for="has_pf">PF</label></div>
+      <div class="form-check"><input class="form-check-input" type="checkbox" id="has_esi" name="has_esi"<?= checked((bool) $employee['has_esi']) ?>><label class="form-check-label" for="has_esi">ESIC up to <?= money($settings['esi_limit']) ?></label></div></div>
+    <?= field('uan', 'UAN', $employee['uan'], ['maxlength' => 20, 'inputmode' => 'numeric']) ?>
+    <?= field('esi_no', 'ESIC number', $employee['esi_no'], ['maxlength' => 20, 'inputmode' => 'numeric']) ?>
+    <?= field('bank_account', 'Bank account', $employee['bank_account'], ['maxlength' => 30, 'autocomplete' => 'off']) ?>
+    <?= field('bank_ifsc', 'IFSC', $employee['bank_ifsc'], ['maxlength' => 11]) ?>
+  </div>
+  <h2 class="mt-4">Paid leave</h2>
+  <p class="text-secondary">For somebody who already works here, enter the balance of a month. Leave empty to count from the joining date.<?= $isNew ? '' : ' Left now: <strong>' . days($balance) . ' days</strong>.' ?></p>
+  <div class="row g-3">
+    <?= field('leave_opening', 'Balance in days', Request::form('leave_opening', $opening), ['inputmode' => 'decimal']) ?>
+    <?= field('leave_opening_month', 'Balance of the month', $employee['leave_opening_month'] ?: Month::current(), ['type' => 'month', 'help' => 'Including the leave of this month']) ?>
+  </div>
+  <?php if (!$isNew): ?><div class="form-check mt-4"><input class="form-check-input" type="checkbox" id="login_active" name="login_active"<?= checked((bool) $employee['login_active']) ?>><label class="form-check-label" for="login_active">May log in to the employee portal</label></div><?php endif ?>
+  <button class="btn btn-primary mt-4"><?= $isNew ? 'Add employee' : 'Save' ?></button>
+</form>
+<?php if (!$isNew): ?>
+<div class="row g-3">
+  <div class="col-lg-8"><form method="post" action="<?= hr_url("/admin/employees/$id/salary") ?>" class="panel h-100"><?= csrf() ?>
+    <h2>Salary per month</h2>
+    <table class="table"><thead><tr><th>From</th><th class="num">Gross</th><th class="num">Basic</th></tr></thead>
+      <?php foreach ($salaries as $salary): ?><tr><td><?= e(Month::name($salary['from_month'])) ?></td><td class="num"><?= money($salary['gross']) ?></td><td class="num"><?= money($salary['basic']) ?></td></tr><?php endforeach ?></table>
+    <div class="row g-3 align-items-end">
+      <?= field('from_month', 'New salary from', Month::current(), ['type' => 'month', 'required' => true, 'width' => 'col-6 col-md-4']) ?>
+      <?= field('gross', 'Gross', '', ['required' => true, 'inputmode' => 'decimal', 'width' => 'col-6 col-md-3']) ?>
+      <?= field('basic', 'Basic', '', ['inputmode' => 'decimal', 'width' => 'col-6 col-md-3', 'placeholder' => Units::formatRate($settings['basic_rate']) . '%']) ?>
+      <div class="col-6 col-md-2"><button class="btn btn-primary w-100">Save</button></div>
+    </div></form></div>
+  <div class="col-lg-4"><form method="post" action="<?= hr_url("/admin/employees/$id/login") ?>" class="panel h-100"<?= $employee['password_hash'] === null ? '' : ' data-confirm="Make a new password? The old one stops working."' ?>><?= csrf() ?>
+    <h2>Login</h2>
+    <p class="text-secondary"><?= $employee['password_hash'] === null ? 'This employee has no login yet.' : 'If the password is forgotten, make a new one here.' ?></p>
+    <button class="btn btn-outline-primary"><?= $employee['password_hash'] === null ? 'Create login' : 'New password' ?></button></form></div>
+</div>
+<?php endif ?>

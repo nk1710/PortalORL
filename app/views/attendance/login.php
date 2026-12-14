@@ -1,0 +1,14 @@
+<?php use Portal\Request; ?>
+<div class="panel">
+  <h1 class="mb-1"><?= $isAdmin ? 'Admin log in' : 'Employee log in' ?></h1>
+  <p class="text-secondary mb-3">Attendance &amp; salary</p>
+  <form method="post" class="row g-3">
+    <?= csrf() ?>
+    <?= field('username', $isAdmin ? 'Username' : 'Employee ID', Request::form('username'), ['required' => true, 'width' => 'col-12', 'autofocus' => true,
+        'autocomplete' => 'username', 'autocapitalize' => 'none']) ?>
+    <?= field('password', 'Password', '', ['type' => 'password', 'required' => true, 'width' => 'col-12', 'autocomplete' => 'current-password']) ?>
+    <div class="col-12"><button class="btn btn-primary w-100">Log in</button></div>
+  </form>
+  <?php if (!$isAdmin): ?><p class="form-text mt-3 mb-0">Forgot your password? Ask the admin for a new one.</p><?php endif ?>
+</div>
+<p class="text-center mb-1"><a href="<?= hr_url($isAdmin ? '/login' : '/admin/login') ?>"><?= $isAdmin ? 'Employee log in' : 'Admin log in' ?></a></p>
