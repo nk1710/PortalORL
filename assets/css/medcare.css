@@ -135,11 +135,19 @@ h2 { font-size: 1.08rem; color: var(--navy); font-weight: 600; }
   .slip-totals { grid-template-columns: 1fr; gap: 0; }
 }
 
+.portal .auth-card { padding: 0; text-align: left; }
+.portal .panel { box-shadow: 0 8px 28px rgba(20, 30, 60, .1); }
+.portal-page .portal-card { box-shadow: 0 4px 16px rgba(20, 30, 60, .07); }
 /* First pages of the portal: the hospital on the left, on phones at the top with the content as a sheet over it */
+.portal-page { display: flex; flex-direction: column; min-height: 100vh; }
 .portal-photo { height: clamp(250px, 66vw, 420px); background: url("../img/hospital.jpg") 50% 0 / cover; }
 @media (max-width: 991.98px) {
+  .portal-photo.is-small { height: 180px; }
   .portal-page .portal {
-    position: relative; max-width: none; margin-top: -24px; padding: 24px 16px 32px; background: var(--surface);
+    flex: 1; width: 100%; position: relative; max-width: none; margin-top: -24px; padding: 24px 16px 66px;
+    background: url("../img/portal/base.svg") 0 100% / 100% 64px no-repeat,
+      radial-gradient(closest-side, var(--surface) 72%, transparent) 50% 0 / 330px 190px no-repeat,
+      url("../img/portal/icons.svg") 50% 0, var(--surface);
     border-radius: 24px 24px 0 0; box-shadow: 0 -14px 20px -8px rgba(20, 30, 60, .3);
   }
   .portal-page .portal-logo { width: 190px; margin-bottom: 14px; }
@@ -153,13 +161,20 @@ h2 { font-size: 1.08rem; color: var(--navy); font-weight: 600; }
   .portal-page .portal-name { font-size: 1.12rem; }
 }
 @media (min-width: 992px) {
-  .portal-page { display: grid; grid-template-columns: minmax(340px, 38vw) 1fr; min-height: 100vh; }
+  .portal-page {
+    display: grid; grid-template-columns: minmax(340px, 38vw) 1fr;
+    background: url("../img/portal/corner.svg") 100% 0 / 19vw auto no-repeat,
+      url("../img/portal/base.svg") 100% 100% / 62vw 110px no-repeat, url("../img/portal/icons.svg") 100% 0, var(--surface);
+  }
   .portal-photo {
     position: sticky; top: 0; height: 100vh;
     background: linear-gradient(to top, rgba(23, 32, 104, .88) 8%, rgba(23, 32, 104, .72) 34%, rgba(23, 32, 104, 0) 52%),
       url("../img/hospital.jpg") 50% 0 / cover;
   }
-  .portal-page .portal { align-self: center; width: 100%; max-width: 860px; padding: 32px 28px; }
+  .portal-page .portal { align-self: center; width: 100%; max-width: 860px; padding: 32px 28px 120px;
+    /* No icons behind the logo and the heading */
+    background: radial-gradient(closest-side, var(--surface) 72%, transparent) 50% 0 / 480px 250px no-repeat;
+  }
   .portal-page .portal-choices { grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
 }
 .portal { max-width: 760px; margin: 0 auto; padding: 8vh 16px 40px; text-align: center; }

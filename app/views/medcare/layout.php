@@ -38,7 +38,7 @@ $brand = Branches::brand();
   <script src="<?= asset('vendor/bootstrap.bundle.min.js') ?>" defer></script>
   <script src="<?= asset('js/app.js') ?>" defer></script>
 </head>
-<body>
+<body<?= $user ? '' : ' class="portal-page"' ?>>
 <?php if ($user): ?>
   <header class="topbar no-print d-lg-none">
     <button class="btn btn-outline-primary" type="button" data-bs-toggle="offcanvas" data-bs-target="#menu" aria-controls="menu">Menu</button>
@@ -86,12 +86,13 @@ $brand = Branches::brand();
   <div class="alerts no-print" id="alerts" role="status" hidden data-url="<?= url('/alerts') ?>"></div>
   <script src="<?= asset('js/alerts.js') ?>" defer></script>
 <?php else: ?>
-  <div class="auth-card">
+  <div class="portal-photo is-small" aria-hidden="true"></div>
+  <div class="portal"><div class="auth-card">
     <img src="<?= asset("img/$brand/logo.png") ?>" alt="<?= e($store['store_name']) ?>">
     <?= view('medcare/messages') ?>
     <?= $content ?>
     <p class="text-center"><a href="/medcare">Choose branch</a> · <a href="/">All services</a></p>
-  </div>
+  </div></div>
 <?php endif ?>
 </body>
 </html>
