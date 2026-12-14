@@ -215,6 +215,28 @@ $check('and the loose tablets', 6, (int) $store->db()->value('SELECT SUM(loose_q
 $check('the data before the restore is kept', 1, count(array_filter(Backup::all(),
     static fn (array $item): bool => $item['kind'] === 'before-restore')));
 
+// A fresh start keeps only users, PIN and settings, and can be undone
+Settings::save($store->db(), 'gst_number', '06ABCDE1234F1Z5');
+$filledTables = static fn (): array => array_values(array_filter(array_column($store->db()->all(
+    "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name"), 'name'),
+    static fn (string $table): bool => $store->db()->row("SELECT 1 FROM $table") !== null));
+$users = $store->db()->all('SELECT * FROM users');
+$billCount = (int) $store->db()->value('SELECT COUNT(*) FROM bills');
+$check('a fresh start needs the name of the branch', ValidationError::class,
+    $error(static fn () => Backup::startEmpty($store, $actor, 'CR Park', '4821')));
+$check('a fresh start needs the PIN', PinError::class, $error(static fn () => Backup::startEmpty($store, $actor, 'Palwal', '0000')));
+$check('a refused fresh start deletes nothing', $billCount, (int) $store->db()->value('SELECT COUNT(*) FROM bills'));
+Backup::startEmpty($store, $actor, ' palwal ', '4821');
+$check('after a fresh start only these tables have data',
+    ['admin_pin', 'audit_log', 'schedule_rules', 'schema_version', 'settings', 'users'], $filledTables());
+$check('the old audit log is gone', ['START_EMPTY'], array_column($store->db()->all('SELECT action FROM audit_log'), 'action'));
+$check('users and store details stay', [$users, '06ABCDE1234F1Z5'],
+    [$store->db()->all('SELECT * FROM users'), Settings::get($store->db(), 'gst_number')]);
+$check('the emptied database is healthy', true, $store->db()->isHealthy());
+$beforeEmpty = array_values(array_filter(Backup::all(), static fn (array $item): bool => $item['kind'] === 'before-empty'));
+Backup::restore($store, $actor, $beforeEmpty[0]['name'], '4821', 'undo');
+$check('a fresh start can be undone', $billCount, (int) $store->db()->value('SELECT COUNT(*) FROM bills'));
+
 // Branches: separate data and staff, single shared admin and PIN
 $check('the three locations', ['Palwal', 'Arjun Nagar', 'CR Park'], array_values(Branches::ALL));
 $check('every location has an address the router accepts', [], preg_grep('/^[a-z]+$/D', array_keys(Branches::ALL), PREG_GREP_INVERT));

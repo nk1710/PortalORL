@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace MedCare\Services;
 
 use MedCare\Actor;
+use MedCare\Branches;
 use MedCare\Clock;
 use MedCare\Db;
 use MedCare\NotFoundError;
@@ -12,11 +13,13 @@ use MedCare\Upload;
 use MedCare\ValidationError;
 use Portal\Log;
 
-/** Backups of the database: daily, by hand, uploaded, and before every restore or update. */
+/** Backups of the database: daily, by hand, uploaded, and before every restore, update or fresh start. */
 final class Backup
 {
     private const KEEP = 30;
-    private const NAME = '/^medstore-([0-9]{8}-[0-9]{6})-(daily|manual|uploaded|before-restore|before-update)\.db$/D';
+    /** What a pharmacy keeps when it starts empty again */
+    private const KEPT_TABLES = ['users', 'admin_pin', 'settings', 'schedule_rules'];
+    private const NAME = '/^medstore-([0-9]{8}-[0-9]{6})-(daily|manual|uploaded|before-restore|before-update|before-empty)\.db$/D';
 
     /** @return list<array{name: string, created_at: string, kind: string, size: int}> newest first */
     public static function all(): array
@@ -151,5 +154,43 @@ final class Backup
             }
         }
         Log::info("Database restored from $name");
+    }
+
+    /**
+     * Starts the pharmacy without medicines, stock, bills, customers, cash book, requests and audit log.
+     *
+     * Users, the PIN, the store details and the schedule rules stay. The old data is saved as a
+     * "before-empty" backup, so this can be undone with a restore.
+     */
+    public static function startEmpty(Store $store, Actor $actor, string $typedName, string $pin): void
+    {
+        $branch = Branches::label();
+        if (mb_strtolower(trim($typedName)) !== mb_strtolower($branch)) {
+            throw new ValidationError("Please type the name of the branch, $branch, to confirm. Nothing was deleted.");
+        }
+        Pin::verify($store->db(), $pin);
+
+        $copy = $store->file . '.' . bin2hex(random_bytes(4)) . '.new';
+        try {
+            $old = $store->db();
+            $new = new Db($copy);
+            $new->migrate();
+            $new->transaction(static function () use ($old, $new, $actor, $branch): void {
+                foreach (self::KEPT_TABLES as $table) {
+                    $new->run("DELETE FROM $table"); // the values of a new database
+                    foreach ($old->all("SELECT * FROM $table") as $row) {
+                        $new->insert($table, $row);
+                    }
+                }
+                Audit::record($new, $actor, 'START_EMPTY', 'database', $branch);
+            });
+            unset($old, $new);
+            $store->replaceWith($copy, static fn (Db $current): string => self::create($current, 'before-empty'));
+        } finally {
+            if (is_file($copy)) {
+                unlink($copy);
+            }
+        }
+        Log::info("All data of $branch deleted by $actor->username");
     }
 }

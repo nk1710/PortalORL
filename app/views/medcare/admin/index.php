@@ -93,3 +93,18 @@ $pin = ['type' => 'password', 'required' => true, 'inputmode' => 'numeric', 'aut
   <button class="btn btn-danger mt-3">Restore this backup</button>
   <?php else: ?><p class="empty">No backups yet.</p><?php endif ?>
 </form>
+
+<?php $branch = MedCare\Branches::label(); ?>
+<form method="post" action="<?= url('/admin/empty') ?>" class="panel" data-confirm="Delete all medicines, bills and other data of <?= e($branch) ?>?">
+  <?= csrf() ?>
+  <h2>Start with an empty pharmacy</h2>
+  <p>Deletes everything of <strong><?= e($branch) ?></strong>: medicines, stock, purchases, bills, returns, customers, cash book, bill requests
+    and audit log. Users, the PIN, the store details and the schedule rules stay. Other branches do not change.
+    The current data is backed up first.</p>
+  <p class="text-danger">Bill numbers start again at 1. Do not use this when customers already have real bills of this financial year.</p>
+  <div class="row g-3">
+    <?= field('branch_name', "Type $branch to confirm", '', ['required' => true, 'autocomplete' => 'off']) ?>
+    <?= field('empty_pin', 'Admin PIN', '', $pin) ?>
+  </div>
+  <button class="btn btn-danger mt-3">Delete all data of <?= e($branch) ?></button>
+</form>
