@@ -107,11 +107,12 @@ final class HospitalReports
     {
         $rows = $db->all('
             SELECT p.name, p.unit, b.vendor, b.batch_no, p.hsn_code, b.expiry_date, p.gst_rate,
-                   v.mrp, b.quantity_on_hand AS quantity, v.mrp * b.quantity_on_hand AS sale_value,
-                   b.purchase_price, b.purchase_price * b.quantity_on_hand AS purchase_value
+                   v.mrp, b.quantity_on_hand AS quantity, b.loose_quantity AS loose, w.mrp_value AS sale_value,
+                   b.purchase_price, w.cost_value AS purchase_value
             FROM batches b JOIN products p ON p.id = b.product_id
             JOIN batch_prices v ON v.batch_id = b.id
-            WHERE b.quantity_on_hand > 0 ORDER BY p.name, p.company, b.expiry_date IS NULL,
+            JOIN batch_values w ON w.batch_id = b.id
+            WHERE b.quantity_on_hand > 0 OR b.loose_quantity > 0 ORDER BY p.name, p.company, b.expiry_date IS NULL,
                      b.expiry_date, b.id');
         return self::number(array_map(static function (array $row): array {
             $rate = $row['gst_rate'];

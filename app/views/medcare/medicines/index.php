@@ -35,12 +35,12 @@ use MedCare\Web;
         <td class="num"><?= money_or_dash($item['selling_price']) ?></td>
         <td class="num<?= $margin !== null && $margin < 0 ? ' text-danger' : '' ?>"><?php if ($margin === null): ?>–<?php else: ?><?= money($margin) ?>
           <div class="small text-secondary"><?= e(Units::marginPercent($price, $item['purchase_price'])) ?>%</div><?php endif ?></td>
-        <td class="num"><?= $item['stock'] ?>
+        <td class="num"><?= e(Units::stockText($item['stock'], $item['stock_loose'])) ?>
           <?php if ($item['active'] && $item['stock'] <= $item['low_level']): ?><div><span class="badge text-bg-warning">Low</span></div><?php endif ?>
-          <?php if ($item['expired_stock']): ?><div class="small text-danger">+<?= $item['expired_stock'] ?> expired</div><?php endif ?>
-          <?php if ($item['undated_stock']): ?><div class="small text-danger">+<?= $item['undated_stock'] ?> without expiry date</div><?php endif ?></td>
+          <?php if ($item['expired_stock'] || $item['expired_loose']): ?><div class="small text-danger">+<?= e(Units::stockText($item['expired_stock'], $item['expired_loose'])) ?> expired</div><?php endif ?>
+          <?php if ($item['undated_stock'] || $item['undated_loose']): ?><div class="small text-danger">+<?= e(Units::stockText($item['undated_stock'], $item['undated_loose'])) ?> without expiry date</div><?php endif ?></td>
         <td class="text-nowrap"><?= show_date($item['next_expiry']) ?>
-          <?php if ($item['expiring_stock']): ?><div class="small text-danger"><?= $item['expiring_stock'] ?> expiring soon</div><?php endif ?></td>
+          <?php if ($item['expiring_stock'] || $item['expiring_loose']): ?><div class="small text-danger"><?= e(Units::stockText($item['expiring_stock'], $item['expiring_loose'])) ?> expiring soon</div><?php endif ?></td>
       </tr>
     <?php endforeach ?>
     </tbody>

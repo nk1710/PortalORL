@@ -12,10 +12,14 @@ use MedCare\Routes\Bills;
 use MedCare\Services\Backup;
 use MedCare\Services\BillDocument;
 use MedCare\Services\Billing;
+use MedCare\Services\ExcelImport;
+use MedCare\Services\ImportPlan;
+use MedCare\Services\ImportRows;
 use MedCare\Services\Payments;
 use MedCare\Services\Pin;
 use MedCare\Services\Products;
 use MedCare\Services\Purchases;
+use MedCare\Services\Reports;
 use MedCare\Services\Returns;
 use MedCare\Services\Stock;
 use MedCare\Services\Users;
@@ -108,41 +112,126 @@ $check('returned stock is back', 8, (int) $db->value('SELECT SUM(quantity_on_han
 $check('nothing can be returned twice', ValidationError::class,
     $error(static fn () => Returns::record($db, $actor, $first, $quantities, '4821', 'again')));
 
+// Loose tablets: a strip of 8 for 120 rupees
+$check('tablets per strip are suggested', [10, 10, 15, 8, null, null, null],
+    array_map(Units::guessPackUnits(...), ['10 tablets', "10's", '1x15', '8', '100 ml', '', '10x10']));
+$stripId = Products::create($db, $actor, ['name' => 'Azithro', 'mrp' => 12000, 'purchase_price' => 8000,
+    'gst_rate' => 1200] + Products::BLANK);
+Purchases::record($db, $actor, 'Supplier', 'INV-STRIP', $today, [['product_id' => $stripId, 'batch_no' => 'S1',
+    'expiry_date' => $late, 'quantity' => 5, 'purchase_price' => 8000]]);
+$stripStock = static fn (): array => array_values($db->row(
+    'SELECT quantity_on_hand, loose_quantity FROM batches WHERE product_id = ?', [$stripId]));
+$stripBill = static fn (array $line, string $token, int $total): array => ['lines' => [['product_id' => $stripId]
+    + $line], 'discount' => []] + $bill(1, $token, $total);
+$check('loose tablets need the number per strip', ValidationError::class, $error(static fn () =>
+    Billing::draft($db, [['product_id' => $stripId, 'quantity' => 1, 'loose' => 3]], [])));
+$check('a wrong number is not accepted', ValidationError::class, $error(static fn () =>
+    Billing::draft($db, [['product_id' => $stripId, 'loose' => 3, 'units_per_pack' => 0]], [])));
+$mixed = Billing::save($db, $actor, $stripBill(['quantity' => 1, 'loose' => 3, 'units_per_pack' => 8], 'e', 16500));
+$check('1 strip and 3 tablets cost 165', 16500, Billing::get($db, $mixed)['total']);
+$check('a strip is opened for loose tablets', [3, 5], $stripStock());
+$check('the number is remembered', 8, Products::get($db, $stripId)['units_per_pack']);
+$check('a later answer does not change it', 4500,
+    Billing::draft($db, [['product_id' => $stripId, 'loose' => 3, 'units_per_pack' => 3]], [])['total']);
+$check('profit of loose tablets uses their share of the cost', 16500 - 8000 - 3000,
+    (int) $db->value('SELECT SUM(s.amount - s.cost) FROM sales_lines s JOIN batches b ON b.id = s.batch_id '
+        . 'WHERE b.product_id = ?', [$stripId]));
+$check('opened strips are used first', [3, 1], (static function () use ($db, $actor, $stripBill, $stripStock): array {
+    Billing::save($db, $actor, $stripBill(['loose' => 4], 'f', 6000));
+    return $stripStock();
+})());
+$check('a strip cannot come from loose tablets', ValidationError::class, $error(static fn () =>
+    Billing::draft($db, [['product_id' => $stripId, 'quantity' => 4]], [])));
+$check('all tablets can be sold', 37500,
+    Billing::draft($db, [['product_id' => $stripId, 'quantity' => 2, 'loose' => 9]], [])['total']);
+$check('but not one more', ValidationError::class, $error(static fn () =>
+    Billing::draft($db, [['product_id' => $stripId, 'quantity' => 2, 'loose' => 10]], [])));
+$looseItem = array_column(Billing::items($db, $mixed), null, 'pack_units')[8];
+$check('the bill shows the price of one tablet', ['Azithro (loose)', 3, 1500, 4500],
+    [$looseItem['label'], $looseItem['quantity'], $looseItem['shown_rate'], $looseItem['gross']]);
+$check('returned tablets are refunded', 3000, Returns::record($db, $actor, $mixed, [$looseItem['id'] => 2], '4821', 'test'));
+$check('returned tablets are loose stock', [3, 3], $stripStock());
+$check('stock value includes loose tablets', 3 * 12000 + 4500, (int) $db->value(
+    'SELECT v.mrp_value FROM batch_values v JOIN batches b ON b.id = v.batch_id WHERE b.product_id = ?', [$stripId]));
+$stripBatch = (int) $db->value('SELECT id FROM batches WHERE product_id = ?', [$stripId]);
+Stock::adjust($db, $actor, $stripBatch, 2, '4821', 'counted', 6);
+$check('loose tablets can be corrected', [2, 6], $stripStock());
+$check('15 tablets cost exactly as much as their strip', [10000, 667], [Units::share(10000, 15, 15), Units::share(10000, 1, 15)]);
+foreach (Reports::all() as $key => $report) {
+    $rows = ($report['load'])($db, $today, $today);
+    $check("report $key runs", true, $rows !== [] || $key === 'expiry');
+    Reports::totals($report, $rows);
+}
+
+// Update of a database from before loose tablets
+$oldFile = "$folder/old.db";
+$oldDb = new PDO("sqlite:$oldFile");
+$oldDb->exec('CREATE TABLE schema_version (version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL)');
+foreach (glob(__DIR__ . '/../app/MedCare/migrations/00[1-7]*.sql') as $sql) {
+    $oldDb->exec((string) file_get_contents($sql));
+    $oldDb->exec('INSERT INTO schema_version VALUES (' . (int) basename($sql) . ", '')");
+}
+$oldDb->exec("
+    INSERT INTO users (username, password_hash, role, created_at) VALUES ('u', 'x', 'ADMIN', '');
+    INSERT INTO products (name, mrp, created_at) VALUES ('Old', 1000, '');
+    INSERT INTO batches (product_id, batch_no, loose_quantity, purchase_price) VALUES (1, 'B', 4, 600);
+    INSERT INTO stock_ledger (batch_id, movement_type, quantity, created_at, created_by) VALUES (1, 'PURCHASE', 9, '', 1);
+    INSERT INTO bills (bill_no, request_token, bill_date, subtotal, discount, gst_total, total, payment_mode, created_by)
+        VALUES ('1', 't', '2026-01-01', 2000, 100, 0, 1900, 'CASH', 1);
+    INSERT INTO bill_items (bill_id, batch_id, product_name, quantity, mrp, rate, discount, gst_rate, taxable_amount,
+        gst_amount, amount, purchase_price) VALUES (1, 1, 'Old', 2, 1000, 1000, 100, 0, 1900, 0, 1900, 600);
+    INSERT INTO returns (bill_id, refund_total, reason, created_at, created_by) VALUES (1, 950, 'r', '2026-01-02', 1);
+    INSERT INTO return_items (return_id, bill_item_id, quantity, taxable_amount, gst_amount, amount)
+        VALUES (1, 1, 1, 950, 0, 950);");
+unset($oldDb);
+$oldDb = new Db($oldFile);
+$before = $oldDb->all('SELECT happened_at, quantity, amount, cost FROM sales_lines');
+$oldDb->migrate();
+$check('the update keeps old sales', $before, $oldDb->all('SELECT happened_at, quantity, amount, cost FROM sales_lines'));
+$check('the update keeps the stock and the noted loose units', [9, 4, 9, 4], array_values($oldDb->row(
+    'SELECT quantity_on_hand, loose_quantity, (SELECT SUM(quantity) FROM stock_ledger), '
+    . '(SELECT SUM(loose) FROM stock_ledger) FROM batches')));
+$check('the updated database is healthy', true, $oldDb->isHealthy());
+unset($oldDb);
+
 // Backup and restore
 $backup = Backup::createManual($db, $actor);
 Stock::adjust($db, $actor, $items[0]['batch_id'], 1, '4821', 'counted');
-unset($db);
+unset($db, $stripStock);
 Backup::restore($store, $actor, $backup, '4821', 'test');
-$check('a restore brings the stock back', 8, (int) $store->db()->value('SELECT SUM(quantity_on_hand) FROM batches'));
+$check('a restore brings the stock back', 10, (int) $store->db()->value('SELECT SUM(quantity_on_hand) FROM batches'));
+$check('and the loose tablets', 6, (int) $store->db()->value('SELECT SUM(loose_quantity) FROM batches'));
 $check('the data before the restore is kept', 1, count(array_filter(Backup::all(),
     static fn (array $item): bool => $item['kind'] === 'before-restore')));
 
 // Branches: separate data and staff, single shared admin and PIN
+$check('the three locations', ['Palwal', 'Arjun Nagar', 'CR Park'], array_values(Branches::ALL));
+$check('every location has an address the router accepts', [], preg_grep('/^[a-z]+$/D', array_keys(Branches::ALL), PREG_GREP_INVERT));
 $palwalDb = $store->db();
 Users::create($palwalDb, $actor, 'palwal_staff', 'palwal-pass', 'STAFF');
 unset($store, $palwalDb);
 
-$jasola = new Store('jasola');
-$jasolaDb = $jasola->db();
-$check('second branch is ready without repeating setup', true, Users::isSetupDone($jasolaDb));
-$check('second branch starts with its own empty products', 0, (int) $jasolaDb->value('SELECT COUNT(*) FROM products'));
+$arjun = new Store('arjunnagar');
+$arjunDb = $arjun->db();
+$check('second branch is ready without repeating setup', true, Users::isSetupDone($arjunDb));
+$check('second branch starts with its own empty products', 0, (int) $arjunDb->value('SELECT COUNT(*) FROM products'));
 $check('shared admin can log in to second branch', 'ADMIN',
-    Users::authenticate($jasolaDb, 'owner', 'correct-horse')['role'] ?? null);
-$check('palwal staff cannot log in to jasola', null,
-    Users::authenticate($jasolaDb, 'palwal_staff', 'palwal-pass'));
+    Users::authenticate($arjunDb, 'owner', 'correct-horse')['role'] ?? null);
+$check('palwal staff cannot log in to arjun nagar', null,
+    Users::authenticate($arjunDb, 'palwal_staff', 'palwal-pass'));
 
-Users::create($jasolaDb, $actor, 'jasola_staff', 'jasola-pass', 'STAFF');
+Users::create($arjunDb, $actor, 'arjun_staff', 'arjun-pass', 'STAFF');
 $palwal = new Store('palwal');
-$check('jasola staff cannot log in to palwal', null,
-    Users::authenticate($palwal->db(), 'jasola_staff', 'jasola-pass'));
+$check('arjun nagar staff cannot log in to palwal', null,
+    Users::authenticate($palwal->db(), 'arjun_staff', 'arjun-pass'));
 
 // Admin PIN and password changes sync across branches
-Pin::change($jasolaDb, $actor, '4821', '9513');
-$check('old PIN is rejected on palwal after change on jasola', PinError::class,
+Pin::change($arjunDb, $actor, '4821', '9513');
+$check('old PIN is rejected on palwal after change on arjun nagar', PinError::class,
     $error(static fn () => Pin::verify($palwal->db(), '4821')));
 Pin::verify($palwal->db(), '9513');
-$ownerIdJasola = (int) $jasolaDb->value("SELECT id FROM users WHERE username = 'owner'");
-Users::update($jasolaDb, $actor, $ownerIdJasola, 'ADMIN', true, 'new-horse-pass');
+$ownerIdArjun = (int) $arjunDb->value("SELECT id FROM users WHERE username = 'owner'");
+Users::update($arjunDb, $actor, $ownerIdArjun, 'ADMIN', true, 'new-horse-pass');
 unset($palwal);
 $palwal = new Store('palwal');
 $check('updated admin password works on palwal too', 'ADMIN',
@@ -156,15 +245,29 @@ $_SESSION = ['user_id' => $palwalStaff['id'], 'username' => $palwalStaff['userna
     'credential' => hash('sha256', $palwalStaff['password_hash'])];
 Web::loadUser($palwal->db(), 'palwal');
 $check('palwal staff session works on palwal', 'palwal_staff', Web::user()['username'] ?? null);
-Web::loadUser($jasolaDb, 'jasola');
-$check('palwal staff session is blocked on jasola', null, Web::user());
+Web::loadUser($arjunDb, 'arjunnagar');
+$check('palwal staff session is blocked on arjun nagar', null, Web::user());
 
-$adminJasola = Users::authenticate($jasolaDb, 'owner', 'new-horse-pass');
-$_SESSION = ['user_id' => $adminJasola['id'], 'username' => $adminJasola['username'],
-    'role' => $adminJasola['role'], 'branch' => 'jasola',
-    'credential' => hash('sha256', $adminJasola['password_hash'])];
+$adminArjun = Users::authenticate($arjunDb, 'owner', 'new-horse-pass');
+$_SESSION = ['user_id' => $adminArjun['id'], 'username' => $adminArjun['username'],
+    'role' => $adminArjun['role'], 'branch' => 'arjunnagar',
+    'credential' => hash('sha256', $adminArjun['password_hash'])];
 Web::loadUser($palwal->db(), 'palwal');
 $check('shared admin session works on palwal too', 'owner', Web::user()['username'] ?? null);
+
+// Excel import of packs and loose tablets, and a second import with a new count
+$basis = ['sale' => false, 'purchase' => false];
+$import = static function (string $quantity) use ($arjunDb, $actor, $folder, $late, $basis): array {
+    $csv = "$folder/stock.csv";
+    file_put_contents($csv, "Medicine Name,MRP,Purchase Price,Quantity,Batch No,Expiry Date\nCrocin,50,30,$quantity,C1,$late\n");
+    $sheet = ImportRows::readFile($csv);
+    $mapping = ['name' => 0, 'mrp' => 1, 'purchase_price' => 2, 'quantity' => 3, 'batch_no' => 4, 'expiry_date' => 5];
+    $digest = ImportPlan::build($arjunDb, $sheet, $mapping, $basis)->digest();
+    ExcelImport::apply($arjunDb, $actor, $sheet, $mapping, $basis, $digest, 'stock.csv', '9513', 'test');
+    return array_values($arjunDb->row("SELECT quantity_on_hand, loose_quantity FROM batches WHERE batch_no = 'C1'"));
+};
+$check('loose tablets are imported', [13, 3], $import('13 + {3}'));
+$check('a second import corrects both counts', [12, 7], $import('12 + {7}'));
 
 // Bill PDF and Word (.docx) downloads
 $doc = BillDocument::load($palwal->db(), $first);
@@ -188,7 +291,7 @@ $check('non-PDF/Word bill download format is rejected', ValidationError::class,
     $error(static fn () => Bills::download($palwal->db(), $first)));
 $_GET = [];
 
-unset($palwal, $jasola, $jasolaDb);
+unset($palwal, $arjun, $arjunDb, $import);
 $files = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($folder, FilesystemIterator::SKIP_DOTS),
     RecursiveIteratorIterator::CHILD_FIRST);
 foreach ($files as $file) {

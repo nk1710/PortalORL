@@ -5,14 +5,19 @@
   const urls = document.currentScript.dataset;
   const byId = (id) => document.getElementById(id);
   const form = byId("bill-form");
-  const cart = []; // { product, input, batches, amount }
+  const cart = []; // { product, strips, tablets, units, unitsTouched, tabletRate, batches, amount }
   let customerId = null;
   let nameConfirmed = false;
   let quoted = null; // last valid calculation, or null
   let latest = 0;
 
   const cartPayload = () => ({
-    lines: cart.map((line) => ({ product_id: line.product.id, quantity: line.input.value })),
+    lines: cart.map((line) => {
+      const payload = { product_id: line.product.id, quantity: line.strips.value, loose: line.tablets.value };
+      // A suggested number counts only once it is used or the user has typed it.
+      if (line.units && (line.unitsTouched || Number(line.tablets.value) > 0)) payload.units_per_pack = line.units.value;
+      return payload;
+    }),
     discount: byId("discount").value,
     discount_type: byId("discount_type").value,
   });
@@ -33,7 +38,7 @@
     for (const line of cart) {
       const items = quote ? quote.items.filter((item) => item.product_id === line.product.id) : [];
       line.batches.replaceChildren(...items.map((item) =>
-        element("div", "small", `${item.batch_no}, ${item.expiry_date}${items.length > 1 ? ` × ${item.quantity}` : ""}`)));
+        element("div", "small", `${item.batch_no}, ${item.expiry_date}${items.length > 1 || item.is_loose ? ` × ${item.quantity}${item.is_loose ? " loose" : ""}` : ""}`)));
       const paise = items.reduce((sum, item) => sum + Math.round(Number(item.amount) * 100), 0);
       line.amount.textContent = quote ? `₹${(paise / 100).toFixed(2)}` : "–";
     }
@@ -56,39 +61,82 @@
   const refreshSoon = debounce(refresh, 200);
   const changed = () => { latest += 1; quoted = null; byId("save").disabled = true; refreshSoon(); };
 
+  const stockText = (packs, loose) => (loose ? (packs ? `${packs} + ${loose} loose` : `${loose} loose`) : `${packs}`);
+
+  /** The number of tablets in a strip: saved, or what the user filled in, or null. */
+  const unitsOf = (line) => line.product.units_per_pack || (line.units ? Number(line.units.value) || null : null);
+
+  const showUnits = (line) => {
+    const units = unitsOf(line);
+    const price = Number(line.product.price);
+    line.tabletRate.textContent = units > 1 && price ? `₹${(price / units).toFixed(2)} / tablet` : "";
+    // Without the number the box stays open, so that the server can ask for it.
+    line.tablets.disabled = units === 1;
+    if (units === 1) line.tablets.value = "";
+    if (line.units) line.units.classList.toggle("is-missing", !units);
+  };
+
+  const quantityInput = (label, name, value) => {
+    const input = element("input", "form-control form-control-sm");
+    Object.assign(input, { type: "number", min: 0, step: 1, value, placeholder: "0", ariaLabel: `${label} of ${name}` });
+    input.addEventListener("input", changed);
+    // Enter returns to the search box instead of saving the bill.
+    input.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") { event.preventDefault(); byId("search").focus(); }
+    });
+    const box = element("label", "quantity-input");
+    box.append(element("span", "small text-secondary", label), input);
+    return [box, input];
+  };
+
   const addMedicine = (product) => {
     const existing = cart.find((line) => line.product.id === product.id);
     if (existing) {
-      existing.input.value = Number(existing.input.value) + 1;
-      existing.input.select();
+      existing.strips.value = Number(existing.strips.value) + 1;
+      existing.strips.select();
       changed();
       return;
     }
     const row = byId("lines").insertRow();
     const name = row.insertCell();
     name.append(element("div", "", product.name), element("div", "small text-secondary", `${product.company} ${product.pack_size}`));
+    let units = null;
+    if (product.units_per_pack) {
+      name.append(element("div", "small", product.units_per_pack === 1 ? "Whole pack only" : `1 strip = ${product.units_per_pack} tablets`));
+    } else {
+      units = element("input", "form-control form-control-sm");
+      Object.assign(units, { type: "number", min: 1, max: 1000, step: 1, value: product.units_guess || "", ariaLabel: `Tablets in 1 strip of ${product.name}` });
+      const question = element("label", "pack-question small");
+      question.append(element("span", "", "Tablets in 1 strip?"), units);
+      name.append(question, element("div", "small text-secondary", "Please check on the strip. Syrup or injection: 1"));
+    }
     const batches = row.insertCell();
     const rate = row.insertCell();
     rate.className = "num";
-    rate.textContent = product.price ? `₹${product.price}` : "–";
-    const input = element("input", "form-control form-control-sm");
-    Object.assign(input, { type: "number", min: 1, step: 1, max: product.stock, value: 1, required: true, ariaLabel: "Quantity" });
-    input.addEventListener("input", changed);
-    // Enter returns to the search box instead of saving the bill.
-    input.addEventListener("keydown", (event) => {
-      if (event.key === "Enter") { event.preventDefault(); byId("search").focus(); }
-    });
-    row.insertCell().append(input);
+    const tabletRate = element("div", "small text-secondary");
+    rate.append(element("div", "", product.price ? `₹${product.price}` : "–"), tabletRate);
+    // With only loose tablets left, a strip cannot be sold.
+    const [stripsBox, strips] = quantityInput("Strips", product.name, product.stock > 0 || !product.stock_loose ? 1 : 0);
+    const [tabletsBox, tablets] = quantityInput("Tablets", product.name, "");
+    strips.max = product.stock;
+    row.insertCell().append(stripsBox, tabletsBox);
     const amount = row.insertCell();
     amount.className = "num";
-    const line = { product, input, batches, amount };
+    const line = { product, strips, tablets, units, unitsTouched: false, tabletRate, batches, amount };
+    if (units) {
+      units.addEventListener("input", () => { line.unitsTouched = true; showUnits(line); changed(); });
+      units.addEventListener("keydown", (event) => {
+        if (event.key === "Enter") { event.preventDefault(); tablets.focus(); }
+      });
+    }
+    showUnits(line);
     const remove = element("button", "btn btn-sm btn-outline-danger", "Remove");
     remove.type = "button";
     remove.addEventListener("click", () => { cart.splice(cart.indexOf(line), 1); row.remove(); changed(); });
     row.insertCell().append(remove);
     cart.push(line);
-    input.focus();
-    input.select();
+    strips.focus();
+    strips.select();
     changed();
   };
 
@@ -96,7 +144,7 @@
     input: byId("search"), list: byId("results"), url: urls.medicines, onPick: addMedicine,
     describe: (item) => ({
       title: item.name + (item.schedule_type ? ` (Schedule ${item.schedule_type})` : ""),
-      detail: `${item.company} ${item.pack_size} · ${item.price ? `₹${item.price}` : "no price yet"} · stock ${item.stock}`,
+      detail: `${item.company} ${item.pack_size} · ${item.price ? `₹${item.price}` : "no price yet"} · stock ${stockText(item.stock, item.stock_loose)}`,
     }),
   });
   createPicker({

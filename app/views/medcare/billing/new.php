@@ -10,7 +10,7 @@
           <div class="list-group search-results" id="results"></div>
         </div>
         <div class="table-responsive"><table class="table align-middle bill-lines">
-          <thead><tr><th>Medicine</th><th>Batch and expiry</th><th class="num">Rate</th><th class="quantity-column">Quantity</th><th class="num">Amount</th><th></th></tr></thead>
+          <thead><tr><th>Medicine</th><th>Batch and expiry</th><th class="num">Rate</th><th class="quantity-column">Strips and tablets</th><th class="num">Amount</th><th></th></tr></thead>
           <tbody id="lines"></tbody>
         </table></div>
         <p class="empty" id="no-lines">The bill is empty.</p>

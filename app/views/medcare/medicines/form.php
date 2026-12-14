@@ -1,4 +1,5 @@
 <?php
+use MedCare\Services\Products;
 use MedCare\Units;
 use Portal\Request;
 
@@ -21,6 +22,9 @@ $savedGst = $product ? Units::formatRate($product['gst_rate']) : $defaultGst;
     <?= field('name', 'Medicine name', $value('name', $product['name'] ?? ''), ['required' => true, 'width' => 'col-md-6', 'maxlength' => 200]) ?>
     <?= field('company', 'Company', $value('company', $product['company'] ?? ''), ['maxlength' => 200]) ?>
     <?= field('pack_size', 'Pack size', $value('pack_size', $product['pack_size'] ?? ''), ['width' => 'col-md-2', 'maxlength' => 50, 'placeholder' => '10 tablets']) ?>
+    <?= field('units_per_pack', 'Tablets per strip', $value('units_per_pack', $product ? $product['units_per_pack'] ?? Units::guessPackUnits($product['pack_size']) : ''),
+        ['type' => 'number', 'width' => 'col-md-3', 'min' => 1, 'max' => Products::MAX_UNITS_PER_PACK, 'step' => 1,
+            'help' => 'For selling loose tablets. Syrup or injection: 1. Empty: billing asks for it.']) ?>
     <?= $price('mrp', 'MRP (₹, incl. GST)') ?>
     <?= $price('purchase_price', 'Purchase price (₹, incl. GST)') ?>
     <?= $price('selling_price', 'Selling price (₹, incl. GST)') ?>

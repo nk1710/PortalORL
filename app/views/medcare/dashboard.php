@@ -15,7 +15,7 @@
   <h2>Top 5 selling items, last <?= $figures['top_days'] ?> days</h2>
   <?php if ($figures['top_items']): ?>
   <div class="table-responsive"><table class="table"><thead><tr><th>Medicine</th><th>Company</th><th class="num">Quantity</th><th class="num">Net sales</th></tr></thead>
-    <?php foreach ($figures['top_items'] as $item): ?><tr><td><?= e($item['name']) ?></td><td><?= e($item['company']) ?></td><td class="num"><?= $item['quantity'] ?></td>
+    <?php foreach ($figures['top_items'] as $item): ?><tr><td><?= e($item['name']) ?></td><td><?= e($item['company']) ?></td><td class="num"><?= e(MedCare\Units::stockText($item['quantity'], $item['loose'])) ?></td>
       <td class="num"><?= money($item['net_sales']) ?></td></tr><?php endforeach ?></table></div>
   <?php else: ?><p class="empty">No sales yet.</p><?php endif ?>
 </div>

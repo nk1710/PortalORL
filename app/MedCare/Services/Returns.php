@@ -15,16 +15,16 @@ final class Returns
     /** Bill items with what was already returned and refunded. */
     public static function returnableItems(Db $db, int $billId): array
     {
-        return $db->all('SELECT i.*, t.batch_no, t.expiry_date, COALESCE(SUM(r.quantity), 0) AS returned, '
+        return Billing::withLabels($db->all('SELECT i.*, t.batch_no, t.expiry_date, COALESCE(SUM(r.quantity), 0) AS returned, '
             . 'COALESCE(SUM(r.amount), 0) AS refunded, COALESCE(SUM(r.taxable_amount), 0) AS refunded_taxable '
             . 'FROM bill_items i JOIN batches t ON t.id = i.batch_id '
             . 'LEFT JOIN return_items r ON r.bill_item_id = i.id '
-            . 'WHERE i.bill_id = ? GROUP BY i.id ORDER BY i.id', [$billId]);
+            . 'WHERE i.bill_id = ? GROUP BY i.id ORDER BY i.id', [$billId]));
     }
 
     public static function forBill(Db $db, int $billId): array
     {
-        return $db->all('SELECT r.*, i.product_name, t.batch_no, ri.quantity, ri.amount FROM returns r '
+        return $db->all('SELECT r.*, i.product_name, i.pack_units, t.batch_no, ri.quantity, ri.amount FROM returns r '
             . 'JOIN return_items ri ON ri.return_id = r.id JOIN bill_items i ON i.id = ri.bill_item_id '
             . 'JOIN batches t ON t.id = i.batch_id WHERE r.bill_id = ? ORDER BY ri.id', [$billId]);
     }
@@ -67,7 +67,7 @@ final class Returns
                 $item = $items[$itemId] ?? throw new ValidationError('An item does not belong to this bill.');
                 $left = $item['quantity'] - $item['returned'];
                 if ($quantity < 1 || $quantity > $left) {
-                    throw new ValidationError("{$item['product_name']}, batch {$item['batch_no']}: "
+                    throw new ValidationError("{$item['label']}, batch {$item['batch_no']}: "
                         . "at most $left can be returned.");
                 }
                 // Refund up to the share of all returned units, so that several partial
@@ -80,9 +80,10 @@ final class Returns
                 $db->insert('return_items', ['return_id' => $returnId, 'bill_item_id' => $itemId,
                     'quantity' => $quantity, 'taxable_amount' => $taxable, 'gst_amount' => $amount - $taxable,
                     'amount' => $amount]);
-                Stock::move($db, $actor, $item['batch_id'], 'RETURN', $quantity,
-                    "Return for bill {$bill['bill_no']}");
-                $names[] = "{$item['product_name']} × $quantity";
+                $isLoose = $item['pack_units'] > 1;
+                Stock::move($db, $actor, $item['batch_id'], 'RETURN', $isLoose ? 0 : $quantity,
+                    "Return for bill {$bill['bill_no']}", $isLoose ? $quantity : 0);
+                $names[] = "{$item['label']} × $quantity";
             }
             $refund = self::refund($bill, $items, $lineTotal);
             // On an unpaid credit bill the refund first reduces the amount due.

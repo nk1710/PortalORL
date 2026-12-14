@@ -9,8 +9,8 @@
       <?php foreach ($batches as $batch): ?><tr>
         <td><input class="form-check-input" type="checkbox" name="batch[]" value="<?= $batch['id'] ?>" id="batch-<?= $batch['id'] ?>"<?= checked(in_array($batch['id'], $selected, true)) ?>></td>
         <td><label for="batch-<?= $batch['id'] ?>"><?= e($batch['product_name']) ?></label><div class="small text-secondary"><?= e($batch['company']) ?></div></td>
-        <td><?= e($batch['batch_no']) ?></td><td class="text-nowrap"><?= show_date($batch['expiry_date']) ?></td><td class="num"><?= $batch['quantity_on_hand'] ?></td>
-        <td class="num"><?= money_or_dash($batch['quantity_on_hand'] * (int) $batch['purchase_price']) ?></td></tr><?php endforeach ?>
+        <td><?= e($batch['batch_no']) ?></td><td class="text-nowrap"><?= show_date($batch['expiry_date']) ?></td><td class="num"><?= e(MedCare\Units::stockText($batch['quantity_on_hand'], $batch['loose_quantity'])) ?></td>
+        <td class="num"><?= money_or_dash($batch['cost_value']) ?></td></tr><?php endforeach ?>
     </table></div>
     <div class="mt-3"><?= pin_fields() ?></div>
     <button class="btn btn-danger mt-3">Write off selected batches</button>

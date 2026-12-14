@@ -13,6 +13,12 @@ $tiles = [
     'Margin' => $margin === null ? 'Not known'
         : Units::formatMoney($margin) . ' (' . Units::marginPercent($price, $product['purchase_price']) . '%)',
     'GST and HSN' => "$gst, HSN " . ($product['hsn_code'] ?: 'not set'),
+    'Tablets per strip' => match ($product['units_per_pack']) {
+        null => 'Not known, billing will ask',
+        1 => '1 (not sold loose)',
+        default => $product['units_per_pack'] . ($price ? ', 1 tablet costs '
+            . Units::formatMoney(Units::share($price, 1, $product['units_per_pack'])) : ''),
+    },
     'Schedule' => $product['schedule_type'] ?: 'None',
 ];
 ?>
@@ -45,7 +51,7 @@ $tiles = [
       <td class="num"><?= money_or_dash($batch['list_mrp']) ?></td>
       <td class="num"><?= money_or_dash($batch['rate']) ?></td>
       <td class="num"><?= money_or_dash($batch['purchase_price']) ?></td>
-      <td class="num"><?= $batch['quantity_on_hand'] ?><?php if ($batch['loose_quantity']): ?><div class="small text-secondary">+ <?= $batch['loose_quantity'] ?> loose (from import)</div><?php endif ?></td>
+      <td class="num"><?= $batch['quantity_on_hand'] ?><?php if ($batch['loose_quantity']): ?><div class="small text-secondary">+ <?= $batch['loose_quantity'] ?> loose</div><?php endif ?></td>
       <td class="text-end text-nowrap"><?php if (Web::isAdmin()): ?><a href="<?= url("/medicines/batches/{$batch['id']}/adjust") ?>">Correct stock</a><br>
         <a href="<?= url("/medicines/batches/{$batch['id']}/prices") ?>">Edit prices</a><?php endif ?></td>
     </tr>
@@ -60,7 +66,8 @@ $tiles = [
     <thead><tr><th>Date</th><th>Movement</th><th>Batch</th><th class="num">Quantity</th><th>Reference</th><th>User</th></tr></thead>
     <?php foreach ($ledger->items as $entry): ?>
     <tr><td class="text-nowrap"><?= show_datetime($entry['created_at']) ?></td><td><?= words($entry['movement_type']) ?></td>
-      <td><?= e($entry['batch_no']) ?></td><td class="num"><?= sprintf('%+d', $entry['quantity']) ?></td>
+      <td><?= e($entry['batch_no']) ?></td><td class="num text-nowrap"><?= e(implode(', ', array_filter([
+        $entry['quantity'] ? sprintf('%+d', $entry['quantity']) : '', $entry['loose'] ? sprintf('%+d loose', $entry['loose']) : '']))) ?></td>
       <td><?= e($entry['reference']) ?></td><td><?= e($entry['username']) ?></td></tr>
     <?php endforeach ?>
   </table></div>

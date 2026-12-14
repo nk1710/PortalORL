@@ -79,12 +79,12 @@ final class ExcelImport
         if ($row['adds_batch']) {
             $batchId = Stock::receive($db, $actor, $productId, $row['batch_no'], $values['expiry_date'],
                 $values['quantity'] ?? 0, $values['purchase_price'], 'ADJUSTMENT', $reference, $values['vendor']);
+            Stock::move($db, $actor, $batchId, 'ADJUSTMENT', 0, $reference, $values['loose_quantity']);
         } elseif ($row['batch_id']) {
             $batchId = $row['batch_id'];
-            if (isset($new['quantity'])) {
-                Stock::move($db, $actor, $batchId, 'ADJUSTMENT', $new['quantity'] - $row['batch_old']['quantity'],
-                    $reference);
-            }
+            $change = static fn (string $key): int => isset($new[$key]) ? $new[$key] - $row['batch_old'][$key] : 0;
+            Stock::move($db, $actor, $batchId, 'ADJUSTMENT', $change('quantity'), $reference,
+                $change('loose_quantity'));
             if ($row['batch_prices']) {
                 // Always written, because keepPrices() may just have changed them.
                 $new = array_combine(ImportPlan::PRICE_KEYS, $row['batch_prices']) + $new;
@@ -92,7 +92,7 @@ final class ExcelImport
         } else {
             return [[], []];
         }
-        unset($new['quantity']);
+        unset($new['quantity'], $new['loose_quantity']);
         if ($new) {
             $db->update('batches', $batchId, $new); // names from ImportPlan::planBatch()
         }

@@ -69,6 +69,36 @@ final class Units
         return $parts;
     }
 
+    /**
+     * Price of some units when the price is for a whole pack. Calculated from the pack
+     * price in one step, so all units of a pack cost exactly as much as the pack.
+     */
+    public static function share(?int $packPrice, int $units, int $packUnits): ?int
+    {
+        return $packPrice === null ? null : self::divideHalfUp($packPrice * $units, $packUnits);
+    }
+
+    /** "4", "4 + 5 loose" or "5 loose". */
+    public static function stockText(int $packs, int $loose): string
+    {
+        return match (true) {
+            !$loose => (string) $packs,
+            !$packs => "$loose loose",
+            default => "$packs + $loose loose",
+        };
+    }
+
+    /**
+     * The number of tablets that a pack size such as "10 tablets", "10's" or "1x15"
+     * seems to mean, or null. Only a suggestion: a person has to confirm it.
+     */
+    public static function guessPackUnits(string $packSize): ?int
+    {
+        $found = preg_match('/^\s*(?:1\s*[x*]\s*)?([0-9]{1,3})\s*(?:[\'’]?s|tab[a-z]*|cap[a-z]*|goli)?\.?\s*$/iu',
+            $packSize, $part);
+        return $found && (int) $part[1] > 1 ? (int) $part[1] : null;
+    }
+
     /** Formats paise as a plain number, for form fields and CSV files. */
     public static function rupees(?int $paise): string
     {
