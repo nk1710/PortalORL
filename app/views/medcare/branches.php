@@ -9,7 +9,8 @@
   <link rel="stylesheet" href="<?= asset('vendor/bootstrap.min.css') ?>">
   <link rel="stylesheet" href="<?= asset('css/medcare.css') ?>">
 </head>
-<body>
+<body class="portal-page">
+<div class="portal-photo" aria-hidden="true"></div>
 <div class="portal">
   <img class="portal-logo" src="<?= asset('img/logo.png') ?>" alt="ORL International">
   <h1>MedCare</h1>
