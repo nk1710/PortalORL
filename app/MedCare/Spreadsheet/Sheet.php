@@ -16,8 +16,10 @@ final class Sheet
     /**
      * @param list<string> $headers
      * @param array<int, array> $rows row number in the file => cell values
+     * @param list<array> $titles rows above the header
      */
-    private function __construct(public readonly array $headers, public readonly array $rows)
+    private function __construct(public readonly array $headers, public readonly array $rows,
+                                 public readonly array $titles)
     {
     }
 
@@ -78,7 +80,7 @@ final class Sheet
         if (!$data) {
             throw new ValidationError('The first sheet has no data rows.');
         }
-        return new self($headers, $data);
+        return new self($headers, $data, array_slice($rows, 0, $headerIndex));
     }
 
     /** 0 is A, 25 is Z, 26 is AA. */

@@ -89,6 +89,11 @@ use MedCare\ValidationError;
     }
     $check('12 hour days stay days after a forgotten punch', ['full 07:58' => 5, 'single 07:58' => 1],
         $starts($duties($week('07:58', '20:06', 0, ['2026-01-10 20:06']), 'Housekeeping')));
+    foreach (['Nursing', 'Front office'] as $department) {
+        $check("days of two shifts in $department are not nights", ['full 08:10' => 6],
+            $starts($duties($week('08:10', '20:05', 0, []), $department)));
+        $check("nights in $department stay nights", ['full 19:58' => 6], $starts($duties($week('19:58', '08:06', 1, []), $department)));
+    }
     $check('punches for a break do not divide a duty', [['2026-01-05 08:00', '2026-01-05 16:05', 4]],
         $duties(['2026-01-05 08:00', '2026-01-05 12:30', '2026-01-05 13:10', '2026-01-05 16:05'], 'Front office'));
     $check('without shifts the length counts', 2,
@@ -132,6 +137,17 @@ use MedCare\ValidationError;
         $read('log2.csv', ['EnrollNo;Date;Time', '13;01/31/2026;8:15 PM'], true));
     $check('a list of punches over midnight', ['2026-01-05 19:55', '2026-01-06 08:05'],
         $read('log3.csv', ["Employee Code\tAttendance Date\tPunch Records", "13\t05-Jan-2026\t19:55:in(1),08:05:out(1),"]));
+    $month = static fn (string $name, string $period, array $days, array $cells): array => $read($name,
+        ["Oct'25", "Duration:,$period,,Printed :,02/11/2025", 'No.,Name,' . implode(',', $days), ',,We,Th,Fr', '13,B,' . implode(',', $cells)]);
+    $check('a month with one column per day, and a night over midnight',
+        ['2025-10-01 19:55', '2025-10-02 08:05', '2025-10-02 19:50', '2025-10-03 00:23'],
+        $month('grid.csv', '01/10/2025 ~ 31/10/2025', range(1, 31), ['19:55', '08:05 19:50', '00:23']));
+    $check('a period over the end of a month', ['2025-10-31 08:00', '2025-11-01 08:01'],
+        $month('grid2.csv', '30/10/2025 ~ 02/11/2025', [30, 31, 1, 2], ['', '08:00', '08:01', '']));
+    foreach (['no period' => '', 'days outside the period' => '05/10/2025 ~ 06/10/2025', 'month first' => '10/01/2025 ~ 10/31/2025'] as $name => $period) {
+        $check("a month report with $name is refused", ValidationError::class,
+            $error(static fn () => $month('grid3.csv', $period, range(1, 31), ['08:00'])));
+    }
     $check('a report without ID or date is refused', ValidationError::class, $error(static fn () => $read('log4.csv', ['A,B', '1,2'])));
     $check('a wrong order of day and month is noticed', ValidationError::class,
         $error(static fn () => $read('log5.csv', ['Emp Code,Date/Time', '13,05/13/2026 08:00'])));

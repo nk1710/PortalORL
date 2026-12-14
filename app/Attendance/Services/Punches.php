@@ -19,6 +19,9 @@ use MedCare\ValidationError;
  *
  * Every row needs the ID of the employee and a date. The times can be one per row, an "in"
  * and an "out" column, or a list of all punches of the day.
+ *
+ * A report of a month can also have one row per employee and one column per day, with all punches
+ * of the day in one cell. Its dates follow from the period above the table.
  */
 final class Punches
 {
@@ -34,6 +37,8 @@ final class Punches
         'punchout', 'lastpunch', 'departuretime', 'departure'];
     private const LIST = ['punchrecords', 'punchrecord', 'punches', 'allpunches', 'records'];
     private const TIME_PATTERN = '/(?<![0-9:])([0-9]{1,2}):([0-9]{2})(?::[0-9]{2})?(?:\.[0-9]+)?(?:\s*([ap])\.?m)?/i';
+
+    private const PERIOD_PATTERN = '~([0-9]{1,4}[/.-][0-9]{1,2}[/.-][0-9]{1,4})\s*(?:\~|-|–|to)\s*([0-9]{1,4}[/.-][0-9]{1,2}[/.-][0-9]{1,4})~iu';
 
     /** @return array{added: int, known: int, from: ?string, to: ?string, warnings: list<string>} */
     public static function import(Db $db, Actor $actor, string $file, string $name, bool $monthFirst): array
@@ -114,19 +119,35 @@ final class Punches
         $out = Columns::find($sheet, self::OUT);
         $list = Columns::find($sheet, self::LIST);
         $time = Columns::find($sheet, self::TIME);
-        if ($id === null || $date === null) {
+        $dayColumns = $id !== null && $date === null ? self::dayColumns($sheet, $monthFirst) : [];
+        if ($id === null || ($date === null && !$dayColumns)) {
             throw new ValidationError(['The columns for employee ID and date were not found, so nothing was imported.',
                 'Headings of the file: ' . implode(', ', array_slice($sheet->headers, 0, 25)) . '.',
                 'Please send a sample of this report, so the import can be adapted to it.']);
         }
         $punches = $bad = [];
         $latest = date('Y-m-d H:i', time() + 86400);
+        $add = static function (string $code, string $day, string $clock) use (&$punches, $latest): void {
+            if ("$day $clock" > $latest || $day < '2015-01-01') {
+                throw new BadValue('has the date ' . Clock::displayDate($day) . ', please check the order of day and month');
+            }
+            $punches["$code|$day $clock"] = [$code, "$day $clock"];
+        };
         foreach ($sheet->rows as $number => $row) {
             $code = Validation::squash(Validation::string($row[$id] ?? null));
-            if ($code === '' || Validation::string($row[$date] ?? null) === '') {
+            if ($code === '' || ($date !== null && Validation::string($row[$date] ?? null) === '')) {
                 continue;
             }
             try {
+                foreach ($dayColumns as $column => $day) {
+                    // A cell only has the punches of its own day, also those of a night shift.
+                    foreach (self::times($row[$column] ?? null) as $clock) {
+                        $add($code, $day, $clock);
+                    }
+                }
+                if ($dayColumns) {
+                    continue;
+                }
                 $day = self::day($row[$date], $monthFirst);
                 $found = [];
                 if ($list !== null) {
@@ -149,10 +170,7 @@ final class Punches
                     // Times that go back belong to the next morning of a night shift.
                     $day = $previous !== '' && $clock < $previous ? Clock::addDays($day, 1) : $day;
                     $previous = $clock;
-                    if ("$day $clock" > $latest || $day < '2015-01-01') {
-                        throw new BadValue('has the date ' . Clock::displayDate($day) . ', please check the order of day and month');
-                    }
-                    $punches["$code|$day $clock"] = [$code, "$day $clock"];
+                    $add($code, $day, $clock);
                 }
             } catch (BadValue $error) {
                 $bad[] = "Row $number {$error->getMessage()}.";
@@ -162,6 +180,43 @@ final class Punches
             throw new ValidationError(['No punches were found in this file.', ...array_slice($bad, 0, 5)]);
         }
         return [array_values($punches), $bad];
+    }
+
+    /**
+     * Columns of a report that has one column per day, such as "1" to "31".
+     *
+     * @return array<int, string> column => date, or an empty list for other reports
+     */
+    private static function dayColumns(Sheet $sheet, bool $monthFirst): array
+    {
+        $numbers = array_map(intval(...), array_filter($sheet->headers,
+            static fn (string $header): bool => preg_match('/^(0?[1-9]|[12][0-9]|3[01])$/D', $header) === 1));
+        if (!$numbers) {
+            return [];
+        }
+        $titles = implode(' ', array_map(Validation::string(...), array_merge(...$sheet->titles)));
+        if (!preg_match(self::PERIOD_PATTERN, $titles, $period)) {
+            throw new ValidationError('This report has one column per day, but its period, such as "01/10/2026 ~ 31/10/2026", '
+                . 'was not found above the table. Nothing was imported.');
+        }
+        try {
+            [$day, $last] = [self::day($period[1], $monthFirst), self::day($period[2], $monthFirst)];
+        } catch (BadValue) {
+            throw new ValidationError("The period $period[0] of this report is not valid. Please check the order of day and month.");
+        }
+        $columns = [];
+        foreach ($numbers as $column => $number) {
+            // The period can start in the middle of a month, so 31 can be followed by 1.
+            while ((int) substr($day, 8) !== $number && $day <= $last) {
+                $day = Clock::addDays($day, 1);
+            }
+            if ($day > $last) {
+                throw new ValidationError("The day columns of this report do not fit its period $period[0]. Nothing was imported.");
+            }
+            $columns[$column] = $day;
+            $day = Clock::addDays($day, 1);
+        }
+        return $columns;
     }
 
     private static function day(mixed $value, bool $monthFirst): string

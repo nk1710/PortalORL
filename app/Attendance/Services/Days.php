@@ -135,6 +135,7 @@ final class Days
         $count = count($times);
         $shifts = array_map(static fn (array $shift): array => [Shifts::minutes($shift['starts_at']), $shift['minutes']],
             array_values($shifts));
+        $shifts = [...$shifts, ...self::doubleShifts($shifts)];
         // $best[punch][shift of the duty before] = [costs, punch and shift of the step before]
         $best = array_fill(0, $count + 1, []);
         $best[0][-1] = [0, null, null];
@@ -163,6 +164,28 @@ final class Days
             [$position, $shift] = [$from, $previous];
         }
         return $duties;
+    }
+
+    /**
+     * Two shifts in a row that one person can work, such as 08:00 to 20:00 for morning and evening.
+     * Without them, a row of such days would look like nights, because only a night is as long.
+     *
+     * @param list<array{int, int}> $shifts start and length in minutes
+     * @return list<array{int, int}>
+     */
+    private static function doubleShifts(array $shifts): array
+    {
+        $double = [];
+        foreach ($shifts as [$start, $length]) {
+            foreach ($shifts as [$nextStart, $nextLength]) {
+                $gap = ($nextStart - $start + 1440) % 1440;
+                $total = $gap + $nextLength;
+                if ($gap > 0 && $gap <= $length && $total > $length && $total <= self::MAX_DUTY_MINUTES) {
+                    $double[] = [$start, $total];
+                }
+            }
+        }
+        return $double;
     }
 
     /**

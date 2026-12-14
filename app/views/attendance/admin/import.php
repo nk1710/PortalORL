@@ -7,7 +7,7 @@
     <?= choice('date_order', 'Dates written as text', ['day' => 'Day first (31/12/2026)', 'month' => 'Month first (12/31/2026)'], 'day', 'col-md-4') ?>
     <div class="col-md-3"><button class="btn btn-primary w-100">Import</button></div>
   </div>
-  <p class="form-text mt-3 mb-0">Every row needs the ID of the employee and a date, and one of these: the time of one punch, an in time and an out time, or a list of all punches.</p>
+  <p class="form-text mt-3 mb-0">Every row needs the ID of the employee and a date, and one of these: the time of one punch, an in time and an out time, or a list of all punches. The report of a whole month with one column per day (1 to 31) can be imported too, if its period is written above the table.</p>
 </form>
 <div class="panel">
   <h2>Last imports</h2>
