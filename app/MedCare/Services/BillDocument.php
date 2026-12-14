@@ -7,33 +7,17 @@ use MedCare\Branches;
 use MedCare\Clock;
 use MedCare\Db;
 use MedCare\Units;
+use Portal\Pdf;
 use ZipArchive;
 
 /** Writes a saved bill as a PDF or Word (.docx) document. */
 final class BillDocument
 {
-    private const PAGE_WIDTH = 595;
-    private const PAGE_HEIGHT = 842;
     private const MARGIN = 36;
     private const CONTENT_WIDTH = 523; // 595 - 2 * 36
     /** Letterhead images of the brand in assets/img/<brand>, drawn over the whole page width. Heights in points. */
     private const HEADER_HEIGHT = 128;
     private const BAR_HEIGHT = 26;
-    /** Widths of the PDF fonts Helvetica and Helvetica-Bold, from space to ~, in thousandths. */
-    private const REGULAR_WIDTHS = [
-        278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556,
-        556, 556, 556, 556, 556, 556, 556, 278, 278, 584, 584, 584, 556, 1015, 667, 667, 722, 722, 667,
-        611, 778, 722, 278, 500, 667, 556, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667,
-        667, 611, 278, 278, 278, 469, 556, 333, 556, 556, 500, 556, 556, 278, 556, 556, 222, 222, 500,
-        222, 833, 556, 556, 556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334, 260, 334, 584,
-    ];
-    private const BOLD_WIDTHS = [
-        278, 333, 474, 556, 556, 889, 722, 238, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556,
-        556, 556, 556, 556, 556, 556, 556, 333, 333, 584, 584, 584, 611, 975, 722, 722, 722, 722, 667,
-        611, 778, 722, 278, 556, 722, 611, 833, 722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667,
-        667, 611, 333, 278, 333, 584, 556, 333, 556, 611, 556, 611, 556, 333, 611, 611, 278, 278, 556,
-        278, 889, 611, 611, 611, 611, 389, 556, 333, 611, 556, 778, 556, 556, 500, 389, 280, 389, 584,
-    ];
     /** Fill and border of table headings */
     private const TABLE_COLOURS = [
         'pharmacy' => ['0.97 0.93 0.93', '0.88 0.82 0.83'],
@@ -55,6 +39,11 @@ final class BillDocument
             'discount_rate' => Units::divideHalfUp($bill['discount'] * Units::RATE_SCALE, $bill['subtotal'] ?: 1),
             'balance' => Payments::balance($db, $id),
         ];
+    }
+
+    private static function title(array $bill): string
+    {
+        return $bill['cancelled_at'] ? 'TAX INVOICE - CANCELLED' : 'TAX INVOICE';
     }
 
     /** "7428122152" as it is written on the letterhead. */
@@ -106,32 +95,32 @@ final class BillDocument
         $hasDiscount = (bool) $bill['discount'];
         $isCredit = $bill['payment_mode'] === Billing::CREDIT;
 
-        $address = $store['store_address'] ? self::wrapText($store['store_address'], 350, 9) : [];
+        $address = $store['store_address'] ? Pdf::wrap($store['store_address'], 350, 9) : [];
         // Nothing of the bill may be lower than this.
         $bottom = self::BAR_HEIGHT + max(24, 11 * count($address)) + 24;
 
         $pages = [];
         $stream = '';
-        $y = self::PAGE_HEIGHT - self::MARGIN;
+        $y = Pdf::HEIGHT - self::MARGIN;
 
         $newPage = static function () use (&$pages, &$stream, &$y): void {
             if ($stream !== '') {
                 $pages[] = $stream;
             }
             $stream = '';
-            $y = self::PAGE_HEIGHT - self::MARGIN;
+            $y = Pdf::HEIGHT - self::MARGIN;
         };
 
         $drawText = static function (float $x, float $topY, string $text, int $size = 9, bool $bold = false,
                                     string $align = 'left', string $rgb = '0.12 0.14 0.18') use (&$stream): void {
-            $clean = self::pdfText($text);
+            $clean = Pdf::text($text);
             $font = $bold ? 'F2' : 'F1';
             $drawX = $x;
             if ($align === 'right') {
-                $drawX = $x - self::estimateWidth($clean, $size, $bold);
+                $drawX = $x - Pdf::textWidth($clean, $size, $bold);
             }
             $stream .= sprintf("q %s rg BT /%s %d Tf 1 0 0 1 %.2F %.2F Tm (%s) Tj ET Q\n",
-                $rgb, $font, $size, $drawX, $topY, self::pdfEscape($clean));
+                $rgb, $font, $size, $drawX, $topY, Pdf::escape($clean));
         };
 
         $drawRect = static function (float $x, float $bottomY, float $w, float $h,
@@ -156,15 +145,15 @@ final class BillDocument
         };
 
         // Letterhead
-        $stream .= self::pdfImage('header', 0, self::PAGE_HEIGHT - self::HEADER_HEIGHT, self::PAGE_WIDTH, self::HEADER_HEIGHT);
-        $rightX = self::PAGE_WIDTH - self::MARGIN;
-        $y = self::PAGE_HEIGHT - self::HEADER_HEIGHT - 12;
+        $stream .= Pdf::image('header', 0, Pdf::HEIGHT - self::HEADER_HEIGHT, Pdf::WIDTH, self::HEADER_HEIGHT);
+        $rightX = Pdf::WIDTH - self::MARGIN;
+        $y = Pdf::HEIGHT - self::HEADER_HEIGHT - 12;
         $drawText($rightX, $y, Clock::displayDatetime($bill['bill_date']), 9, true, 'right');
         $y -= 22;
-        $title = 'TAX INVOICE';
-        $half = self::estimateWidth($title, 12, true) / 2;
-        $drawText(self::PAGE_WIDTH / 2 - $half, $y, $title, 12, true);
-        $drawLine(self::PAGE_WIDTH / 2 - $half, $y - 3, self::PAGE_WIDTH / 2 + $half, $y - 3, '0.12 0.14 0.18', 0.9);
+        $title = self::title($bill);
+        $half = Pdf::textWidth($title, 12, true) / 2;
+        $drawText(Pdf::WIDTH / 2 - $half, $y, $title, 12, true);
+        $drawLine(Pdf::WIDTH / 2 - $half, $y - 3, Pdf::WIDTH / 2 + $half, $y - 3, '0.12 0.14 0.18', 0.9);
         $y -= 24;
 
         [$left, $right] = self::details($doc);
@@ -217,7 +206,7 @@ final class BillDocument
         $drawTableHeader();
 
         foreach ($items as $item) {
-            $nameLines = self::wrapText((string) $item['label'], $cols[0][1] - 8, 8);
+            $nameLines = Pdf::wrap((string) $item['label'], $cols[0][1] - 8, 8);
             $rowHeight = max(16, count($nameLines) * 10 + 6);
             if ($y - $rowHeight < $bottom) {
                 $newPage();
@@ -305,7 +294,7 @@ final class BillDocument
 
         // Right: Totals
         $totX = self::MARGIN + 275;
-        $totRight = self::PAGE_WIDTH - self::MARGIN;
+        $totRight = Pdf::WIDTH - self::MARGIN;
         $totY = $y - 10;
         $summary = [
             [$hasDiscount ? 'Price before discount' : 'Subtotal', self::pdfMoney($bill['subtotal']), false],
@@ -343,125 +332,25 @@ final class BillDocument
         $pages[] = $stream;
 
         // Address, phone and colour bar at the bottom of every page
-        $stream = self::pdfImage('footer', 0, 0, self::PAGE_WIDTH, self::BAR_HEIGHT);
+        $stream = Pdf::image('footer', 0, 0, Pdf::WIDTH, self::BAR_HEIGHT);
         $middle = ($bottom - 10 + self::BAR_HEIGHT) / 2;
         if ($address) {
-            $stream .= self::pdfImage('pin', self::MARGIN, $middle - 10, 20, 20);
+            $stream .= Pdf::image('pin', self::MARGIN, $middle - 10, 20, 20);
             foreach ($address as $index => $line) {
                 $drawText(self::MARGIN + 26, $middle - 3 + 11 * ((count($address) - 1) / 2 - $index), $line, 9, true);
             }
         }
         if ($store['store_phone']) {
-            $stream .= self::pdfImage('phone', 445, $middle - 10, 20, 20);
+            $stream .= Pdf::image('phone', 445, $middle - 10, 20, 20);
             $drawText(471, $middle - 3, self::phone($store['store_phone']), 9, true);
         }
         $pages = array_map(static fn (string $page): string => $page . $stream, $pages);
-        self::writePdfFile($pages, $file);
-    }
-
-    private static function pdfImage(string $name, float $x, float $y, float $width, float $height): string
-    {
-        return sprintf("q %.2F 0 0 %.2F %.2F %.2F cm /%s Do Q\n", $width, $height, $x, $y, $name);
-    }
-
-    private static function writePdfFile(array $pageStreams, string $file): void
-    {
-        $objects = [];
-        $objects[1] = '<< /Type /Catalog /Pages 2 0 R >>';
-        $objects[3] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>';
-        $objects[4] = '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>';
-
-        $kids = [];
-        $nextId = 5;
-        $images = '';
-        foreach (self::IMAGES as $name) {
-            $data = (string) file_get_contents(self::image($name));
-            [$width, $height] = getimagesizefromstring($data);
-            $images .= "/$name $nextId 0 R ";
-            $objects[$nextId++] = "<< /Type /XObject /Subtype /Image /Width $width /Height $height "
-                . '/ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ' . strlen($data)
-                . " >>\nstream\n$data\nendstream";
-        }
-        foreach ($pageStreams as $stream) {
-            $pageId = $nextId++;
-            $contentId = $nextId++;
-            $kids[] = "$pageId 0 R";
-            $objects[$pageId] = '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ' . self::PAGE_WIDTH . ' ' . self::PAGE_HEIGHT
-                . '] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> /XObject << ' . $images . '>> >> /Contents ' . $contentId . ' 0 R >>';
-            $objects[$contentId] = "<< /Length " . strlen($stream) . " >>\nstream\n$stream\nendstream";
-        }
-        $objects[2] = '<< /Type /Pages /Kids [' . implode(' ', $kids) . '] /Count ' . count($kids) . ' >>';
-        ksort($objects);
-
-        $pdf = "%PDF-1.4\n%\xE2\xE3\xCF\xD3\n";
-        $offsets = [0 => 0];
-        foreach ($objects as $id => $body) {
-            $offsets[$id] = strlen($pdf);
-            $pdf .= "$id 0 obj\n$body\nendobj\n";
-        }
-        $xrefPos = strlen($pdf);
-        $count = count($objects) + 1;
-        $pdf .= "xref\n0 $count\n0000000000 65535 f \n";
-        for ($i = 1; $i < $count; $i++) {
-            $pdf .= sprintf("%010d 00000 n \n", $offsets[$i]);
-        }
-        $pdf .= "trailer\n<< /Size $count /Root 1 0 R >>\nstartxref\n$xrefPos\n%%EOF\n";
-
-        if (file_put_contents($file, $pdf) === false) {
-            throw new \RuntimeException('The PDF file cannot be written.');
-        }
+        Pdf::write($pages, array_combine(self::IMAGES, array_map(self::image(...), self::IMAGES)), $file);
     }
 
     private static function pdfMoney(int $paise): string
     {
         return str_replace('₹', 'Rs. ', Units::formatMoney($paise));
-    }
-
-    private static function pdfText(string $text): string
-    {
-        $text = strtr($text, ['₹' => 'Rs. ', '–' => '-', '—' => '-', '·' => '-', '’' => "'", '‘' => "'", '“' => '"', '”' => '"']);
-        $converted = @iconv('UTF-8', 'Windows-1252//TRANSLIT//IGNORE', $text);
-        $text = $converted !== false ? $converted : preg_replace('/[^\x20-\x7E]/', ' ', $text);
-        return (string) preg_replace('/[\x00-\x1F\x7F]/', ' ', (string) $text);
-    }
-
-    private static function pdfEscape(string $text): string
-    {
-        return strtr($text, ['\\' => '\\\\', '(' => '\\(', ')' => '\\)']);
-    }
-
-    private static function estimateWidth(string $text, int $size, bool $bold): float
-    {
-        $widths = $bold ? self::BOLD_WIDTHS : self::REGULAR_WIDTHS;
-        $units = 0;
-        foreach (str_split($text) as $character) {
-            $units += $widths[ord($character) - 32] ?? 600;
-        }
-        return $units * $size / 1000;
-    }
-
-    /** @return list<string> */
-    private static function wrapText(string $text, float $maxWidth, int $size): array
-    {
-        $clean = trim(self::pdfText($text));
-        if ($clean === '') {
-            return [''];
-        }
-        $lines = [];
-        $current = '';
-        foreach (preg_split('/\s+/', $clean) ?: [] as $word) {
-            $candidate = $current === '' ? $word : "$current $word";
-            if ($current !== '' && self::estimateWidth($candidate, $size, false) > $maxWidth) {
-                $lines[] = $current;
-                $current = $word;
-            } else {
-                $current = $candidate;
-            }
-        }
-        if ($current !== '') {
-            $lines[] = $current;
-        }
-        return $lines;
     }
 
     // --- Word (.docx) writer ---------------------------------------------------
@@ -622,7 +511,7 @@ final class BillDocument
 
         return "<w:document $namespaces><w:body>"
             . self::wordParagraph(Clock::displayDatetime($bill['bill_date']), bold: true, align: 'right')
-            . self::wordParagraph('TAX INVOICE', bold: true, size: 24, align: 'center', underline: true)
+            . self::wordParagraph(self::title($bill), bold: true, size: 24, align: 'center', underline: true)
             . self::wordParagraph('', size: 12)
             . $headerTable
             . self::wordParagraph('', size: 12)
@@ -690,7 +579,7 @@ final class BillDocument
     private static function wordBanner(string $name, int $height): string
     {
         return '<w:p><w:pPr><w:spacing w:before="0" w:after="0"/><w:ind w:left="-720" w:right="-720"/></w:pPr>'
-            . self::wordImage($name, self::PAGE_WIDTH, $height) . '</w:p>';
+            . self::wordImage($name, Pdf::WIDTH, $height) . '</w:p>';
     }
 
     /** Address and phone above the colour bar. */

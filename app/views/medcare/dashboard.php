@@ -12,6 +12,15 @@
     <a href="<?= url('/medicines', ['view' => 'expiring']) ?>">Show medicines</a></div></div>
 </div>
 <div class="panel">
+  <h2>Cash, UPI and card</h2>
+  <div class="table-responsive"><table class="table">
+    <thead><tr><th></th><th class="num">Cash</th><th class="num">UPI</th><th class="num">Card</th><th class="num">Total</th><th class="num">Cash expenses</th><th class="num">Put in bank</th></tr></thead>
+    <?php foreach ($money as $label => $row): ?><tr><td class="text-nowrap"><?= e($label) ?></td>
+      <?php foreach (['cash', 'upi', 'card', 'total', 'expenses', 'deposited'] as $key): ?><td class="num<?= $key === 'total' ? ' fw-semibold' : '' ?>"><?= money($row[$key]) ?></td><?php endforeach ?></tr><?php endforeach ?>
+  </table></div>
+  <a href="<?= url('/reports/collection-by-day') ?>">Report by day, week or month</a>
+</div>
+<div class="panel">
   <h2>Top 5 selling items, last <?= $figures['top_days'] ?> days</h2>
   <?php if ($figures['top_items']): ?>
   <div class="table-responsive"><table class="table"><thead><tr><th>Medicine</th><th>Company</th><th class="num">Quantity</th><th class="num">Net sales</th></tr></thead>

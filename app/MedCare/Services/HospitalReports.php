@@ -68,7 +68,7 @@ final class HospitalReports
             self::bills($db, $start, $end)));
     }
 
-    public static function sales(Db $db, string $start, string $end): array
+    public static function sales(Db $db, string $start, string $end, string $mode = ''): array
     {
         return self::number(array_map(static fn (array $row): array => [
             'patient' => implode(': ', array_filter([$row['bill_type'], $row['patient_no']],
@@ -78,7 +78,7 @@ final class HospitalReports
                 ? Units::divideHalfUp($row['discount'] * Units::RATE_SCALE, $row['subtotal']) : 0,
             'round_off' => $row['total'] - $row['taxable'] - $row['gst'],
             'mode' => $row['payment_mode'] === 'UPI' ? 'UPI' : ucfirst(strtolower($row['payment_mode'])),
-        ] + $row, self::bills($db, $start, $end)));
+        ] + $row, MoneyReports::ofMode(self::bills($db, $start, $end), $mode)));
     }
 
     public static function hsnTax(Db $db, string $start, string $end): array

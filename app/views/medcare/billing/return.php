@@ -1,4 +1,7 @@
-<?php use Portal\Request; ?>
+<?php
+use MedCare\Web;
+use Portal\Request;
+?>
 <div class="page-head"><h1>Return items of bill <?= e($bill['bill_no']) ?></h1></div>
 <form method="post" class="panel">
   <?= csrf() ?>
@@ -11,7 +14,7 @@
       <td><input class="form-control" type="number" name="quantity-<?= $item['id'] ?>" min="0" max="<?= $left ?>" step="1"<?= $left ? '' : ' disabled' ?>
         value="<?= e(Request::form("quantity-{$item['id']}", '0')) ?>" aria-label="Quantity of <?= e($item['label']) ?> to return"></td></tr><?php endforeach ?>
   </table></div>
-  <div class="mt-3"><?= pin_fields() ?></div>
-  <button class="btn btn-primary mt-3">Save return</button>
+  <?= view('medcare/billing/refund_fields', ['bill' => $bill]) ?>
+  <button class="btn btn-primary mt-3"><?= Web::isManager() ? 'Save return' : 'Ask for approval' ?></button>
   <a class="btn btn-outline-secondary mt-3" href="<?= url("/billing/{$bill['id']}") ?>">Cancel</a>
 </form>

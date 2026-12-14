@@ -4,8 +4,8 @@ use MedCare\Web;
 ?>
 <div class="page-head">
   <h1>Medicines</h1>
-  <?php if (Web::isAdmin()): ?><div class="d-flex gap-2"><a class="btn btn-outline-primary" href="<?= url('/import') ?>">Upload Excel</a>
-    <a class="btn btn-primary" href="<?= url('/medicines/new') ?>">Add medicine</a></div><?php endif ?>
+  <div class="d-flex gap-2"><?php if (Web::isAdmin()): ?><a class="btn btn-outline-primary" href="<?= url('/import') ?>">Upload Excel</a><?php endif ?>
+    <a class="btn btn-primary" href="<?= url('/medicines/new') ?>">Add medicine</a></div>
 </div>
 <div class="panel">
   <form class="row g-2 mb-3">

@@ -2,8 +2,9 @@
 use MedCare\Branches;
 use MedCare\Services\BillDocument;
 use MedCare\Services\Billing;
+use MedCare\Services\BillLink;
+use MedCare\Services\BillRequests;
 use MedCare\Services\Payments;
-use MedCare\Web;
 
 $brand = Branches::brand();
 $hasDiscount = (bool) $bill['discount'];
@@ -12,18 +13,38 @@ $isCredit = $bill['payment_mode'] === Billing::CREDIT;
 <div class="page-head no-print">
   <h1>Bill <?= e($bill['bill_no']) ?></h1>
   <div class="d-flex gap-2 flex-wrap">
-    <?php if (Web::isAdmin()): ?><a class="btn btn-outline-primary" href="<?= url("/billing/{$bill['id']}/return") ?>">Return items</a><?php endif ?>
+    <?php if (!$bill['cancelled_at'] && !$request): ?>
+    <a class="btn btn-outline-primary" href="<?= url("/billing/{$bill['id']}/return") ?>">Return items</a>
+    <a class="btn btn-outline-primary" href="<?= url("/billing/{$bill['id']}/correct") ?>">Correct bill</a>
+    <?php endif ?>
     <a class="btn btn-outline-primary" href="<?= url('/billing/new') ?>">New bill</a>
     <a class="btn btn-outline-primary" href="<?= url("/billing/{$bill['id']}/download", ['format' => 'word']) ?>">Download Word</a>
     <a class="btn btn-primary" href="<?= url("/billing/{$bill['id']}/download", ['format' => 'pdf']) ?>">Download PDF</a>
     <button class="btn btn-outline-secondary" type="button" data-print>Print slip</button>
   </div>
 </div>
+<?php if ($bill['cancelled_at']): ?>
+<div class="alert alert-danger no-print d-flex justify-content-between align-items-center gap-3 flex-wrap">
+  <span>This bill was cancelled on <?= show_datetime($bill['cancelled_at']) ?>.</span>
+  <a class="btn btn-sm btn-danger" href="<?= url('/billing/new', ['copy' => $bill['id']]) ?>">Make the corrected bill</a>
+</div>
+<?php elseif ($request): ?>
+<div class="alert alert-warning no-print"><?= e($request['username']) ?> asked: <strong><?= e(BillRequests::KINDS[$request['kind']]) ?></strong>.
+  A manager or admin has to decide. <a href="<?= url('/requests') ?>">Show requests</a></div>
+<?php endif ?>
+<?php if ($message): ?>
+<form class="panel no-print whatsapp" data-whatsapp="<?= e($message) ?>">
+  <label class="form-label mb-0" for="whatsapp">WhatsApp number of the customer</label>
+  <input class="form-control" id="whatsapp" type="tel" inputmode="tel" maxlength="20" value="<?= e($bill['customer_phone']) ?>" placeholder="10 digits" pattern="[0-9 +\-]{10,20}" title="10 digit phone number" required>
+  <button class="btn btn-success">Send on WhatsApp</button>
+  <span class="small text-secondary">Sends a link to the PDF. It works for <?= BillLink::DAYS ?> days.</span>
+</form>
+<?php endif ?>
 <div class="panel slip">
   <img class="slip-art" src="<?= asset("img/$brand/header.jpg") ?>" alt="<?= e(Branches::company()) ?>">
   <div class="slip-body">
   <div class="slip-date"><?= show_datetime($bill['bill_date']) ?></div>
-  <h2 class="slip-title">TAX INVOICE</h2>
+  <h2 class="slip-title">TAX INVOICE<?= $bill['cancelled_at'] ? ' - CANCELLED' : '' ?></h2>
   <div class="slip-head">
     <div>
       <div>Customer: <strong><?= e($bill['customer_name'] ?: 'Walk-in') ?></strong></div>
@@ -101,9 +122,9 @@ $isCredit = $bill['payment_mode'] === Billing::CREDIT;
 <div class="panel no-print">
   <h2>Returns</h2>
   <div class="table-responsive"><table class="table">
-    <thead><tr><th>Date</th><th>Medicine</th><th>Batch</th><th class="num">Quantity</th><th class="num">Refund</th><th>Reason</th></tr></thead>
+    <thead><tr><th>Date</th><th>Medicine</th><th>Batch</th><th class="num">Quantity</th><th class="num">Refund</th><th>Money back by</th><th>Reason</th></tr></thead>
     <?php foreach ($returns as $item): ?><tr><td><?= show_datetime($item['created_at']) ?></td><td><?= e($item['product_name'] . ($item['pack_units'] > 1 ? ' (loose)' : '')) ?></td><td><?= e($item['batch_no']) ?></td>
-      <td class="num"><?= $item['quantity'] ?></td><td class="num"><?= money($item['amount']) ?></td><td><?= e($item['reason']) ?></td></tr><?php endforeach ?>
+      <td class="num"><?= $item['quantity'] ?></td><td class="num"><?= money($item['amount']) ?></td><td><?= $item['cash_refund'] ? e($item['refund_mode']) : 'Due reduced' ?></td><td><?= e($item['reason']) ?></td></tr><?php endforeach ?>
   </table></div>
 </div>
 <?php endif ?>

@@ -5,7 +5,10 @@ namespace MedCare;
 
 use MedCare\Routes\Accounts;
 use MedCare\Routes\Admin;
+use MedCare\Routes\AlertPages;
+use MedCare\Routes\BillChanges;
 use MedCare\Routes\Bills;
+use MedCare\Routes\CashPages;
 use MedCare\Routes\CustomerPages;
 use MedCare\Routes\Import;
 use MedCare\Routes\Medicines;
@@ -21,10 +24,11 @@ use Portal\Response;
 final class App
 {
     public const NAME = 'MedCare';
-    public const VERSION = '2.0.0';
+    public const VERSION = '2.1.0';
 
     private const PUBLIC = 'public';
     private const USER = 'user';
+    private const MANAGER = 'manager';
     private const ADMIN = 'admin';
 
     /** [methods, address, who may use it, function]. Functions get the database and the {parts}. */
@@ -41,14 +45,30 @@ final class App
         ['GET', '/billing/{id}', self::USER, [Bills::class, 'detail']],
         ['GET', '/billing/{id}/download', self::USER, [Bills::class, 'download']],
         ['POST', '/billing/{id}/payment', self::USER, [Bills::class, 'receivePayment']],
-        ['GET POST', '/billing/{id}/return', self::ADMIN, [Bills::class, 'returnItems']],
+        ['GET POST', '/billing/{id}/return', self::USER, [BillChanges::class, 'returnItems']],
+        ['GET', '/billing/{id}/correct', self::USER, [BillChanges::class, 'correct']],
+        ['POST', '/billing/{id}/correct', self::USER, [BillChanges::class, 'saveDetails']],
+        ['POST', '/billing/{id}/cancel', self::USER, [BillChanges::class, 'cancel']],
+        ['GET', '/requests', self::USER, [BillChanges::class, 'requests']],
+        ['POST', '/requests/{id}', self::MANAGER, [BillChanges::class, 'decide']],
+        ['GET', '/b/{link}', self::PUBLIC, [Bills::class, 'openLink']],
+
+        ['GET', '/alerts', self::USER, [AlertPages::class, 'index']],
+        ['POST', '/alerts/seen', self::USER, [AlertPages::class, 'seen']],
+
+        ['GET POST', '/expenses', self::USER, [CashPages::class, 'expenses']],
+        ['POST', '/expenses/{id}/cancel', self::MANAGER, [CashPages::class, 'cancelExpense']],
+        ['GET', '/expenses/{id}/proof', self::USER, [CashPages::class, 'expenseProof']],
+        ['GET POST', '/bank-deposits', self::USER, [CashPages::class, 'deposits']],
+        ['POST', '/bank-deposits/{id}/cancel', self::MANAGER, [CashPages::class, 'cancelDeposit']],
+        ['GET', '/bank-deposits/{id}/proof', self::USER, [CashPages::class, 'depositProof']],
 
         ['GET', '/medicines', self::USER, [Medicines::class, 'index']],
         ['GET', '/medicines/search', self::USER, [Medicines::class, 'search']],
-        ['GET POST', '/medicines/new', self::ADMIN, [Medicines::class, 'create']],
+        ['GET POST', '/medicines/new', self::USER, [Medicines::class, 'create']],
         ['GET', '/medicines/{id}', self::USER, [Medicines::class, 'detail']],
-        ['GET POST', '/medicines/{id}/edit', self::ADMIN, [Medicines::class, 'edit']],
-        ['POST', '/medicines/batches/{id}/expiry', self::ADMIN, [Medicines::class, 'setExpiry']],
+        ['GET POST', '/medicines/{id}/edit', self::MANAGER, [Medicines::class, 'edit']],
+        ['POST', '/medicines/batches/{id}/expiry', self::MANAGER, [Medicines::class, 'setExpiry']],
         ['GET POST', '/medicines/batches/{id}/adjust', self::ADMIN, [Medicines::class, 'adjust']],
         ['GET POST', '/medicines/batches/{id}/prices', self::ADMIN, [Medicines::class, 'batchPrices']],
         ['GET POST', '/expired-stock', self::ADMIN, [Medicines::class, 'expired']],
@@ -58,10 +78,10 @@ final class App
         ['GET POST', '/customers/new', self::USER, [CustomerPages::class, 'create']],
         ['GET', '/customers/{id}', self::USER, [CustomerPages::class, 'detail']],
 
-        ['GET', '/purchases', self::ADMIN, [PurchasePages::class, 'index']],
-        ['GET', '/purchases/new', self::ADMIN, [PurchasePages::class, 'create']],
-        ['POST', '/purchases/new', self::ADMIN, [PurchasePages::class, 'save']],
-        ['GET', '/purchases/{id}', self::ADMIN, [PurchasePages::class, 'detail']],
+        ['GET', '/purchases', self::USER, [PurchasePages::class, 'index']],
+        ['GET', '/purchases/new', self::USER, [PurchasePages::class, 'create']],
+        ['POST', '/purchases/new', self::USER, [PurchasePages::class, 'save']],
+        ['GET', '/purchases/{id}', self::USER, [PurchasePages::class, 'detail']],
 
         ['GET POST', '/import', self::ADMIN, [Import::class, 'upload']],
         ['GET POST', '/import/{token}/mapping', self::ADMIN, [Import::class, 'mapping']],
@@ -86,7 +106,7 @@ final class App
         ['GET', '/admin/audit', self::ADMIN, [Admin::class, 'auditLog']],
     ];
     private const PARTS = ['{id}' => '([0-9]{1,15})', '{token}' => '([0-9a-f]{32})', '{name}' => '([a-z-]{1,40})',
-        '{file}' => '([a-z0-9.-]{1,80})'];
+        '{file}' => '([a-z0-9.-]{1,80})', '{link}' => '([0-9]{1,15}-[0-9]{10,11}-[0-9a-f]{32})'];
 
     private static string $currentPath = '/';
 
@@ -111,7 +131,7 @@ final class App
         Branches::setCurrent($branch);
 
         $store = new Store($branch);
-        Web::startSession();
+        Web::startSession(self::$currentPath === '/alerts');
         // The database is always taken from the store, because a restore replaces it.
         Web::loadUser($store->db(), $branch);
         try {
@@ -149,7 +169,7 @@ final class App
         if ($access !== self::PUBLIC && Web::user() === null) {
             return Request::wantsJson() ? self::sessionEnded() : Web::redirect('/login');
         }
-        if ($access === self::ADMIN && !Web::isAdmin()) {
+        if (($access === self::ADMIN && !Web::isAdmin()) || ($access === self::MANAGER && !Web::isManager())) {
             throw HttpError::notAllowed();
         }
         if (Web::user()) {

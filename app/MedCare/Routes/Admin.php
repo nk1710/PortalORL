@@ -43,6 +43,8 @@ final class Admin
                 'gst_number' => strtoupper($form->text('gst_number', 'GST number', maxLength: 15)),
                 'default_gst_rate' => $form->rate('default_gst_rate', 'Default GST rate'),
                 'low_stock_level' => $form->int('low_stock_level', 'Low stock level'),
+                'bill_discount_rate' => $form->rate('bill_discount_rate', 'Discount on bills'),
+                'discount_editable' => Request::has('discount_editable'),
             ];
             if ($new['gst_number'] !== '' && !preg_match('/^[A-Z0-9]{15}$/D', $new['gst_number'])) {
                 $form->errors[] = 'GST number must have 15 letters and digits.';

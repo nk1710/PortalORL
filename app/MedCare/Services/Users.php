@@ -13,7 +13,7 @@ use MedCare\ValidationError;
 /** User accounts, login and first-run setup. */
 final class Users
 {
-    public const ROLES = ['STAFF', 'ADMIN'];
+    public const ROLES = ['STAFF', 'MANAGER', 'ADMIN'];
     private const MIN_PASSWORD_LENGTH = 8;
     private const MAX_PASSWORD_BYTES = 72; // bcrypt ignores anything longer
     /** Checked when the user name is unknown, so both cases take the same time. */

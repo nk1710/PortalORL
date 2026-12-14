@@ -40,15 +40,27 @@ final class Medicines
         [$sql, $params] = Products::search($db, Web::searchText(), activeOnly: true);
         $result = [];
         foreach ($db->all("$sql LIMIT 20", $params) as $row) {
-            $batch = Stock::nextBatch($db, $row['id']);
-            $price = $batch ? $batch['rate'] : ($row['selling_price'] ?: $row['mrp']);
-            $result[] = array_intersect_key($row, array_flip(
-                ['id', 'name', 'company', 'pack_size', 'stock', 'stock_loose', 'schedule_type',
-                    'units_per_pack']))
-                + ['units_guess' => Units::guessPackUnits($row['pack_size']), 'price' => Units::rupees($price),
-                     'purchase_price' => Units::rupees($row['purchase_price'])];
+            $result[] = self::pickerItem($db, $row);
         }
         return Response::json($result);
+    }
+
+    /** One medicine like in the result of search(), or null when it is not sold any more. */
+    public static function forPicker(Db $db, int $id): ?array
+    {
+        [$sql, $params] = Products::search($db, '', activeOnly: true);
+        $row = $db->row("SELECT * FROM ($sql) WHERE id = ?", [...$params, $id]);
+        return $row ? self::pickerItem($db, $row) : null;
+    }
+
+    private static function pickerItem(Db $db, array $row): array
+    {
+        $batch = Stock::nextBatch($db, $row['id']);
+        $price = $batch ? $batch['rate'] : ($row['selling_price'] ?: $row['mrp']);
+        return array_intersect_key($row, array_flip(['id', 'name', 'company', 'pack_size', 'stock', 'stock_loose',
+            'schedule_type', 'units_per_pack']))
+            + ['units_guess' => Units::guessPackUnits($row['pack_size']), 'price' => Units::rupees($price),
+                'purchase_price' => Units::rupees($row['purchase_price'])];
     }
 
     private static function readForm(Db $db): array

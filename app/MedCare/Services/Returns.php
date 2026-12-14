@@ -56,20 +56,38 @@ final class Returns
             throw new ValidationError('Please enter a quantity for at least one item.');
         }
         Pin::verify($db, $pin);
-        return $db->transaction(static function () use ($db, $actor, $billId, $quantities, $reason): int {
+        return self::save($db, $actor, $billId, $quantities, $reason);
+    }
+
+    /** The item of a bill after checking that this quantity can still be returned. */
+    public static function checkedItem(array $items, int $itemId, int $quantity): array
+    {
+        $item = $items[$itemId] ?? throw new ValidationError('An item does not belong to this bill.');
+        $left = $item['quantity'] - $item['returned'];
+        if ($quantity < 1 || $quantity > $left) {
+            throw new ValidationError("{$item['label']}, batch {$item['batch_no']}: at most $left can be returned.");
+        }
+        return $item;
+    }
+
+    /**
+     * Does what record() describes. The caller has checked that the user may do it.
+     *
+     * @param string $mode how the money is given back
+     */
+    public static function save(Db $db, Actor $actor, int $billId, array $quantities, string $reason,
+                                string $mode = 'CASH', bool $isCancel = false): int
+    {
+        return $db->transaction(static function () use ($db, $actor, $billId, $quantities, $reason, $mode, $isCancel): int {
             $bill = Billing::get($db, $billId);
             $items = array_column(self::returnableItems($db, $billId), null, 'id');
             $returnId = $db->insert('returns', ['bill_id' => $billId, 'refund_total' => 0, 'reason' => $reason,
-                'created_at' => Clock::timestamp(), 'created_by' => $actor->id]);
+                'refund_mode' => $mode, 'is_cancel' => (int) $isCancel, 'created_at' => Clock::timestamp(),
+                'created_by' => $actor->id]);
             $lineTotal = 0;
             $names = [];
             foreach ($quantities as $itemId => $quantity) {
-                $item = $items[$itemId] ?? throw new ValidationError('An item does not belong to this bill.');
-                $left = $item['quantity'] - $item['returned'];
-                if ($quantity < 1 || $quantity > $left) {
-                    throw new ValidationError("{$item['label']}, batch {$item['batch_no']}: "
-                        . "at most $left can be returned.");
-                }
+                $item = self::checkedItem($items, $itemId, $quantity);
                 // Refund up to the share of all returned units, so that several partial
                 // returns add up exactly to the amount that was paid.
                 $returned = $item['returned'] + $quantity;
@@ -89,9 +107,9 @@ final class Returns
             // On an unpaid credit bill the refund first reduces the amount due.
             $cash = max(0, $refund - Payments::balance($db, $billId)['due']);
             $db->update('returns', $returnId, ['refund_total' => $refund, 'cash_refund' => $cash]);
-            Audit::record($db, $actor, 'RETURN', 'bill', $billId, new: [
+            Audit::record($db, $actor, $isCancel ? 'CANCEL' : 'RETURN', 'bill', $billId, new: [
                 'bill_no' => $bill['bill_no'], 'refund' => Units::rupees($refund),
-                'cash_refund' => Units::rupees($cash), 'items' => implode('; ', $names),
+                'money_back' => Units::rupees($cash), 'mode' => $mode, 'items' => implode('; ', $names),
             ], reason: $reason);
             return $cash;
         });

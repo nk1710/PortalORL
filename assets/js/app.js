@@ -25,6 +25,14 @@ document.querySelectorAll("[data-print]").forEach((button) => button.addEventLis
 document.querySelectorAll("select[data-submit]").forEach((select) =>
   select.addEventListener("change", () => select.form.requestSubmit()));
 
+// Opens WhatsApp with the message ready to send. A number of 10 digits is an Indian one.
+document.querySelectorAll("form[data-whatsapp]").forEach((form) => form.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const digits = form.querySelector("input").value.replace(/\D/g, "").replace(/^0+/, "");
+  const number = digits.length === 10 ? `91${digits}` : digits;
+  window.open(`https://wa.me/${number}?text=${encodeURIComponent(form.dataset.whatsapp)}`, "_blank", "noopener");
+}));
+
 // Both fields of a pair such as password and repeated password must match.
 document.querySelectorAll("[data-match]").forEach((input) => {
   const other = document.getElementById(input.dataset.match);
