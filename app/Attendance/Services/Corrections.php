@@ -13,8 +13,8 @@ use MedCare\ValidationError;
 /** Changes to the attendance of a day: requests of employees, and entries of an admin. */
 final class Corrections
 {
-    public const STATUSES = ['TIMES' => 'Correct the times', 'P' => 'Present', 'HD' => 'Half day', 'A' => 'Absent',
-        'WO' => 'Day off', '' => 'Remove the correction'];
+    public const STATUSES = ['TIMES' => 'Correct the times', 'P' => 'Present', 'WFH' => 'Work from home',
+        'HD' => 'Half day', 'A' => 'Absent', 'WO' => 'Day off', '' => 'Remove the correction'];
 
     private static function requireDay(Db $db, array $employee, string $day): void
     {
