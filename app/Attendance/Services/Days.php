@@ -18,7 +18,7 @@ final class Days
     public const LABELS = [
         'P' => 'Present', 'HD' => 'Half day', 'A' => 'Absent', 'MP' => 'Missing punch', 'IN' => 'Working now',
         'L' => 'Paid leave', 'HL' => 'Half day leave', 'U' => 'Leave without pay', 'H' => 'Holiday', 'WO' => 'Day off',
-        'HP' => 'Worked on a holiday', 'WP' => 'Worked on a day off',
+        'HP' => 'Worked on a holiday', 'WP' => 'Worked on a day off', 'WFH' => 'Work from home',
     ];
     public const ANY_WEEK_DAY = 7;
     /** Punches this close together are one person holding the finger twice. */
@@ -238,10 +238,14 @@ final class Days
         }
         $isMissing = $duties && $result['minutes'] === 0;
         if ($fixedStatus !== '') {
-            $result = ['worked' => ['P' => 2, 'HD' => 1][$fixedStatus] ?? 0, 'late' => 0, 'early' => 0] + $result;
+            $result = ['worked' => ['P' => 2, 'HD' => 1, 'WFH' => 2][$fixedStatus] ?? 0, 'late' => 0, 'early' => 0] + $result;
             $isMissing = false;
             if ($fixedStatus === 'A' || $fixedStatus === 'WO') {
                 return ['status' => $fixedStatus, 'paid' => $fixedStatus === 'WO' ? 2 : 0] + $result;
+            }
+            if ($fixedStatus === 'WFH') {
+                // A full working day done from home: paid like Present, no punch needed.
+                return ['status' => 'WFH', 'paid' => 2] + $result;
             }
         }
 
