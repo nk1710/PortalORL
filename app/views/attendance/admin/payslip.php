@@ -23,6 +23,15 @@ $amount = static fn (int $paise): string => $paise ? Units::rupees($paise) : '';
   <p class="text-secondary mb-0"><?= e(Files::words(intdiv($slip['net'], 100))) ?>. The employer pays PF <?= money($slip['employer_pf']) ?> and ESIC <?= money($slip['employer_esi']) ?> in addition.</p>
 </div>
 <?php if (!$isFinal): ?>
+<form method="post" action="<?= hr_url("/admin/payslips/{$slip['id']}/days") ?>" class="panel"><?= csrf() ?>
+  <h2>Set paid days by hand</h2>
+  <p class="text-secondary">Pay for this many days. The salary is shared over the <?= Month::days($slip['month']) ?> days of <?= e(Month::name($slip['month'])) ?>, so pay = gross ÷ <?= Month::days($slip['month']) ?> × paid days. Leave the box empty to use the attendance instead.</p>
+  <div class="row g-3 align-items-end">
+    <?= field('paid_days', 'Paid days', ($slip['manual_halves'] ?? null) === null ? '' : days($slip['manual_halves']), ['inputmode' => 'decimal', 'width' => 'col-6 col-md-3', 'placeholder' => days($slip['paid_halves'])]) ?>
+    <div class="col-6 col-md-3"><button class="btn btn-primary w-100">Save days</button></div>
+  </div>
+  <?php if (($slip['manual_halves'] ?? null) !== null): ?><p class="small text-secondary mb-0">Set by hand to <?= days($slip['manual_halves']) ?> day(s). Clear the box and save to use the attendance again.</p><?php endif ?>
+</form>
 <form method="post" class="panel"><?= csrf() ?>
   <h2>Add or deduct an amount in this month</h2>
   <p class="text-secondary">For example bonus, arrears or overtime, and advance or TDS. The text is printed on the payslip. The amounts stay when the salary is calculated again.</p>

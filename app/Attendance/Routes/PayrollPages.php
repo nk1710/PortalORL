@@ -91,6 +91,16 @@ final class PayrollPages
         return Web::page('admin/payslip', 'Payslip', ['slip' => Payroll::slip($db, $id)]);
     }
 
+    public static function manualDays(Db $db, int $id): Response
+    {
+        $slip = Payroll::slip($db, $id);
+        return Web::run(static function () use ($db, $id): void {
+            $value = trim(str_replace(',', '.', Request::form('paid_days')));
+            $halves = $value === '' ? null : (int) round((float) $value * 2);
+            Payroll::setManualDays($db, Web::actor(), $id, $halves);
+        }, 'The paid days were set.', "/admin/salary/{$slip['month']}");
+    }
+
     public static function payslipPdf(Db $db, int $id): Response
     {
         $slip = Payroll::slip($db, $id);

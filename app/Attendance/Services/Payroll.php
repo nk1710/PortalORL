@@ -112,8 +112,8 @@ final class Payroll
                 'late_cut', 'extra', 'missing']);
             $db->run('INSERT INTO pay_months (month, status, calculated_at) VALUES (?, \'DRAFT\', ?) '
                 . 'ON CONFLICT (month) DO UPDATE SET calculated_at = excluded.calculated_at', [$month, Clock::timestamp()]);
-            $adjustments = array_column($db->all('SELECT employee_id, addition, addition_note, deduction, deduction_note '
-                . 'FROM payslips WHERE month = ?', [$month]), null, 'employee_id');
+            $adjustments = array_column($db->all('SELECT employee_id, addition, addition_note, deduction, deduction_note, '
+                . 'manual_halves FROM payslips WHERE month = ?', [$month]), null, 'employee_id');
             $db->run('DELETE FROM payslips WHERE month = ?', [$month]);
             $withoutSalary = [];
             foreach (Days::between($db, Month::first($month), Month::last($month)) as $id => $days) {
@@ -125,9 +125,15 @@ final class Payroll
                     continue;
                 }
                 $total = Days::totals($days, $settings);
+                // An admin can set the paid days by hand; then the salary follows that number.
+                $manual = $adjustments[$id]['manual_halves'] ?? null;
+                if ($manual !== null) {
+                    $total['paid'] = max(0, min((int) $manual, Month::days($month) * 2));
+                }
                 $values = self::compute($salary, $total, Month::days($month), $settings, (bool) $employee['has_pf'],
                     self::isInEsi($db, $employee, $month, $salary['gross'], $settings['esi_limit']));
-                $values += ['addition' => 0, 'addition_note' => '', 'deduction' => 0, 'deduction_note' => ''];
+                $values += ['addition' => 0, 'addition_note' => '', 'deduction' => 0, 'deduction_note' => '',
+                    'manual_halves' => null];
                 $values = array_replace($values, array_diff_key($adjustments[$id] ?? [], ['employee_id' => 1]));
                 $details = array_intersect_key($employee, array_flip(['code', 'name', 'branch', 'department', 'designation',
                     'joined_on', 'uan', 'esi_no', 'bank_account', 'bank_ifsc']))
@@ -193,6 +199,25 @@ final class Payroll
             $db->update('payslips', $id, $values + ['net' => self::net($values + $slip)]);
             Audit::record($db, $actor, 'ADJUST', 'payslip', "{$slip['details']['code']} {$slip['month']}",
                 array_intersect_key($slip, $values), $values);
+        });
+    }
+
+    /**
+     * Sets the paid days of one payslip by hand, or clears it (null) to use the attendance again.
+     * The salary is then recalculated: gross is shared over the full days of the month.
+     */
+    public static function setManualDays(Db $db, Actor $actor, int $id, ?int $halves): void
+    {
+        $db->transaction(static function () use ($db, $actor, $id, $halves): void {
+            $slip = self::slip($db, $id);
+            self::requireOpen($db, Month::first($slip['month']), Month::last($slip['month']));
+            if ($halves !== null && ($halves < 0 || $halves > Month::days($slip['month']) * 2)) {
+                throw new ValidationError('The paid days must be between 0 and ' . Month::days($slip['month']) . '.');
+            }
+            $db->update('payslips', $id, ['manual_halves' => $halves]);
+            Audit::record($db, $actor, 'MANUAL_DAYS', 'payslip', "{$slip['details']['code']} {$slip['month']}",
+                ['manual_halves' => $slip['manual_halves'] ?? null], ['manual_halves' => $halves]);
+            self::calculate($db, $actor, $slip['month']);
         });
     }
 

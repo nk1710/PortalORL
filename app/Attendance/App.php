@@ -79,6 +79,7 @@ final class App
         ['GET', '/admin/salary/{month}/export/{name}', Web::ADMIN, [PayrollPages::class, 'export']],
         ['GET', '/admin/salary/{month}/payslips', Web::ADMIN, [PayrollPages::class, 'allPayslips']],
         ['GET POST', '/admin/payslips/{id}', Web::ADMIN, [PayrollPages::class, 'payslip']],
+        ['POST', '/admin/payslips/{id}/days', Web::ADMIN, [PayrollPages::class, 'manualDays']],
         ['GET', '/admin/payslips/{id}/pdf', Web::ADMIN, [PayrollPages::class, 'payslipPdf']],
 
         ['GET POST', '/admin/settings', Web::ADMIN, [SettingsPages::class, 'rules']],
