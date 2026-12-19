@@ -10,12 +10,12 @@ final class Kernel
     private const MODULES = ['/medcare' => \MedCare\App::class, '/attendance' => \Attendance\App::class];
 
     /**
-     * Attendance is closed until its staff list and rules are checked. Its data stays as it is.
-     * To open it for everybody, return true here. start-local.bat opens it on your own computer.
+     * Attendance is open on the website. To close it again and show "Coming soon",
+     * return false here. start-local.bat always opens it on your own computer.
      */
     public static function isAttendanceOpen(): bool
     {
-        return getenv('PORTAL_ATTENDANCE_OPEN') === '1';
+        return getenv('PORTAL_ATTENDANCE_OPEN') !== '0';
     }
 
     public static function run(): void
