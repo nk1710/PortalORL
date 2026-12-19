@@ -33,15 +33,15 @@ $sum = static fn (string $key): int => array_sum(array_column($slips, $key));
   <a class="btn btn-sm btn-outline-primary" href="<?= e(hr_url("$address/payslips", ['branch' => $branch])) ?>">All payslips (PDF)</a>
 </div>
 <div class="panel"><div class="table-responsive"><table class="table align-middle wide-table mb-0">
-  <thead><tr><th>Employee</th><th>Branch</th><th class="num">Monthly gross</th><th class="num">Paid days</th><th class="num">Net salary</th><th class="num">Basic</th><th class="num">HRA</th><th class="num">Special</th><th class="num">Extra</th><th class="num">PF</th><th class="num">ESIC</th><th class="num">Other deduction</th></tr></thead>
+  <thead><tr><th>Employee</th><th>Branch</th><th class="num">Monthly gross</th><th class="num">Paid days</th><th class="num">Net salary</th><th class="num">Basic</th><th class="num">HRA</th><th class="num">Special</th><th class="num">Extra</th><th class="num">PF</th><th class="num">ESIC</th><th class="num">PF (employer)</th><th class="num">ESIC (employer)</th><th class="num">Other deduction</th></tr></thead>
   <?php foreach ($slips as $slip): ?>
   <tr><td><a href="<?= hr_url("/admin/payslips/{$slip['id']}") ?>"><?= e($slip['details']['name']) ?></a><div class="small text-secondary"><?= e($slip['details']['code'] . ' · ' . $slip['details']['department']) ?></div></td><td><?= e(Payroll::branchLabel($slip)) ?></td>
     <td class="num"><?= money($slip['gross']) ?></td><td class="num"><?= days($slip['paid_halves']) ?> / <?= days($slip['total_halves']) ?></td><td class="num"><strong><?= money($slip['net']) ?></strong></td><td class="num"><?= money($slip['basic_pay']) ?></td><td class="num"><?= money($slip['hra_pay']) ?></td>
     <td class="num"><?= money($slip['special_pay']) ?></td><td class="num"><?= money_or_dash($slip['extra_pay'] + $slip['addition']) ?></td><td class="num"><?= money_or_dash($slip['pf']) ?></td><td class="num"><?= money_or_dash($slip['esi']) ?></td>
-    <td class="num"><?= money_or_dash($slip['deduction']) ?></td></tr>
+    <td class="num"><?= money_or_dash($slip['employer_pf']) ?></td><td class="num"><?= money_or_dash($slip['employer_esi']) ?></td><td class="num"><?= money_or_dash($slip['deduction']) ?></td></tr>
   <?php endforeach ?>
   <tfoot><tr><th colspan="2">Total</th><th class="num"><?= money($sum('gross')) ?></th><th></th><th class="num"><?= money($sum('net')) ?></th><th class="num"><?= money($sum('basic_pay')) ?></th><th class="num"><?= money($sum('hra_pay')) ?></th><th class="num"><?= money($sum('special_pay')) ?></th>
-    <th class="num"><?= money_or_dash($sum('extra_pay') + $sum('addition')) ?></th><th class="num"><?= money_or_dash($sum('pf')) ?></th><th class="num"><?= money_or_dash($sum('esi')) ?></th><th class="num"><?= money_or_dash($sum('deduction')) ?></th></tr></tfoot>
+    <th class="num"><?= money_or_dash($sum('extra_pay') + $sum('addition')) ?></th><th class="num"><?= money_or_dash($sum('pf')) ?></th><th class="num"><?= money_or_dash($sum('esi')) ?></th><th class="num"><?= money_or_dash($sum('employer_pf')) ?></th><th class="num"><?= money_or_dash($sum('employer_esi')) ?></th><th class="num"><?= money_or_dash($sum('deduction')) ?></th></tr></tfoot>
 </table></div></div>
 <?php endif ?>
 <?php if ($isFinal): ?>
