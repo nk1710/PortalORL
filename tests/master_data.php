@@ -79,7 +79,7 @@ use MedCare\ValidationError;
     $check('leave without dates is paid', $numbers(54, 2, 8, 8), $enter(null, 2));
     Corrections::set($db, $hr, $first, '2026-03-08', 'P', null, null, 'Test');
     $check('work on a day off replaces an absence first', [$numbers(56, 0, 6, 10), $numbers(62, 0, 0, 18, 2)], [$enter(10), $enter(18)]);
-    $check('without the numbers the attendance counts again', $numbers(52, 0, 10, 8, 2), $enter(null));
+    $check('without the numbers the attendance counts again', $numbers(54, 0, 8, 8), $enter(null));
     $check('empty numbers are not stored', 0, (int) $db->value('SELECT COUNT(*) FROM month_numbers WHERE employee_id = ?', [$first]));
     foreach (['too many' => ['2026-03', 64], 'negative' => ['2026-03', -1], 'before joining' => ['2024-12', 8]] as $name => [$month, $off]) {
         $check("days off are refused: $name", ValidationError::class,

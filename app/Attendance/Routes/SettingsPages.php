@@ -5,6 +5,7 @@ namespace Attendance\Routes;
 
 use Attendance\Month;
 use Attendance\Services\Accounts;
+use Attendance\Services\Days;
 use Attendance\Services\Leaves;
 use Attendance\Services\Payroll;
 use Attendance\Services\Settings;
@@ -46,6 +47,7 @@ final class SettingsPages
                 $form = new FormReader();
                 $values = ['company_name' => $form->text('company_name', 'Company name', true, 60),
                     'employee_prefix' => $form->text('employee_prefix', 'Letters of the employee ID', false, 8),
+                    'count_days' => $form->choice('count_days', 'What is a full day', array_keys(Days::COUNTED_BY)),
                     'salary_days' => $form->choice('salary_days', 'Days of a month', array_keys(Payroll::SALARY_DAYS)),
                     'leave_backdated' => (int) ($form->choice('leave_backdated', 'Leave of the first months', ['0', '1'])),
                     'leave_per_month' => $form->parsed('leave_per_month', 'Leave per month', Leaves::parseDays(...)),
@@ -66,7 +68,7 @@ final class SettingsPages
                     throw new ValidationError('The employee ID starts with letters only, and the basic share cannot be zero.');
                 }
                 Settings::save($db, Web::actor(), $values);
-                Shared::flash('The settings were saved. Open months use them at the next calculation.');
+                Shared::flash('The settings were saved.');
                 return Web::redirect('/admin/settings');
             } catch (AppError $error) {
                 Shared::flashErrors($error);

@@ -16,8 +16,8 @@ $today = $week[Clock::today()] ?? null;
   <div class="col-6 col-lg-3"><div class="tile"><div class="label">Paid leave left</div><div class="value"><?= days($balance) ?></div></div></div>
   <div class="col-6 col-lg-3"><div class="tile"><div class="label">Requests waiting</div><div class="value"><?= $open ?></div></div></div>
 </div>
-<?php if ($total['missing']): ?>
-<div class="alert alert-warning py-2"><?= $total['missing'] ?> day(s) of this month have only one punch. <a href="<?= hr_url('/my/attendance') ?>">See the days</a> and send a request, otherwise they count as absent.</div>
+<?php if ($unpaid): ?>
+<div class="alert alert-warning py-2"><?= $unpaid ?> day(s) of this month have only one punch. <a href="<?= hr_url('/my/attendance') ?>">See the days</a> and send a request, otherwise they count as absent.</div>
 <?php endif ?>
 <div class="row g-3">
   <div class="col-lg-7"><div class="panel">

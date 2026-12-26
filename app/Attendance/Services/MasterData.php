@@ -13,7 +13,6 @@ use MedCare\Clock;
 use MedCare\Db;
 use MedCare\Services\Audit;
 use MedCare\Spreadsheet\Sheet;
-use MedCare\Units;
 use MedCare\Validation;
 use MedCare\ValidationError;
 
@@ -389,9 +388,7 @@ final class MasterData
             $old = Employees::salary($db, $id, $month);
             if ($old === null || $old['gross'] !== $gross) {
                 try {
-                    // The basic salary keeps its share of the gross.
-                    Employees::setSalary($db, $actor, $id, $month, $gross, $old === null ? null
-                        : Units::roundToRupee(Units::divideHalfUp($old['basic'] * $gross, $old['gross'])));
+                    Employees::changeGross($db, $actor, $id, $month, $gross);
                     $changed['gross'] = $gross;
                 } catch (ValidationError $error) {
                     $problems[] = ['gross', implode(' ', $error->errors)];

@@ -27,6 +27,9 @@
 /* A grey number in a field was counted; a dark one was entered. */
 .number-input { width: 70px; margin-left: auto; text-align: right; font-weight: 600; }
 .number-input::placeholder { color: #929bb0; opacity: 1; font-weight: 400; }
+.number-input.is-money { width: 100px; }
+.paid-days { display: flex; justify-content: flex-end; align-items: center; gap: 4px; }
+.paid-days .number-input { margin-left: 0; }
 .salary-help { flex-basis: 300px; }
 .new-department { max-width: 340px; }
 

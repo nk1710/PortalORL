@@ -19,10 +19,10 @@ final class Leaves
     public const KINDS = ['PAID' => 'Paid leave', 'UNPAID' => 'Leave without pay'];
     private const MAX_DAYS = 90;
 
-    /** Parses days such as "7.5" into halves. */
+    /** Parses days such as "7.5" or "7,5" into halves. */
     public static function parseDays(mixed $value): int
     {
-        $hundredths = Validation::rate($value);
+        $hundredths = Validation::rate(str_replace(',', '.', Validation::string($value)));
         return $hundredths % 50 === 0 ? intdiv($hundredths, 50) : throw new BadValue('must be in half days, such as 7.5');
     }
 

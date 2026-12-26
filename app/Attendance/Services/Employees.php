@@ -247,6 +247,16 @@ final class Employees
         });
     }
 
+    /** Sets a new monthly gross from a month on. The basic salary keeps its share of the gross. */
+    public static function changeGross(Db $db, Actor $actor, int $id, string $month, int $gross): void
+    {
+        $old = self::salary($db, $id, $month);
+        if ($old === null || $old['gross'] !== $gross) {
+            self::setSalary($db, $actor, $id, $month, $gross, $old === null ? null
+                : Units::roundToRupee(Units::divideHalfUp($old['basic'] * $gross, $old['gross'])));
+        }
+    }
+
     // --- Staff list from Excel ------------------------------------------------------
 
     /** Adds all employees of the file, or none when a row has a mistake. Known employee IDs are skipped. */

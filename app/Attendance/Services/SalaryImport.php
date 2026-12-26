@@ -59,14 +59,14 @@ final class SalaryImport
             throw new ValidationError('The sheet needs the employee ID or name, and the monthly salary. Nothing was imported.');
         }
         return $db->transaction(static function () use ($db, $actor, $sheet, $columns, $month): array {
-            Payroll::calculate($db, $actor, $month); // makes the payslips, and refuses a final month
+            Payroll::requireDraft($db, $month);
             $byCode = $byName = [];
-            foreach ($db->all('SELECT e.id, e.code, e.name FROM employees e JOIN payslips p ON p.employee_id = e.id '
-                . 'WHERE p.month = ?', [$month]) as $employee) {
+            foreach ($db->all('SELECT id, code, name FROM employees WHERE joined_on <= ? AND (left_on IS NULL OR left_on >= ?)',
+                [Month::last($month), Month::first($month)]) as $employee) {
                 $byCode[mb_strtolower($employee['code'])] = $employee['id'];
                 $byName[Employees::nameKey($employee['name'])][] = $employee['id'];
             }
-            $seen = $unknown = $withoutDays = $fullMonth = $errors = [];
+            $seen = $entered = $unknown = $withoutDays = $fullMonth = $errors = [];
             foreach ($sheet->rows as $number => $row) {
                 $cell = array_map(static fn (?int $column): mixed => $column === null ? null : ($row[$column] ?? null), $columns);
                 $text = array_map(static fn (mixed $value): string => Validation::squash(Validation::string($value)), $cell);
@@ -94,7 +94,7 @@ final class SalaryImport
                         $cell['days'] = $text['days'] = (string) Month::days($month);
                         $fullMonth[] = $label;
                     }
-                    self::setRow($db, $actor, $id, $month, $cell, $text);
+                    $entered[$id] = self::setRow($db, $actor, $id, $month, $cell, $text);
                     if ($text['days'] === '') {
                         $withoutDays[] = $label;
                     }
@@ -108,14 +108,15 @@ final class SalaryImport
                 throw new ValidationError([...array_slice($errors, 0, 15),
                     ...($seen ? [] : ['No employee of the sheet was found.']), 'Nothing was imported.']);
             }
-            Payroll::calculate($db, $actor, $month);
+            Payroll::calculate($db, $actor, $month, $entered);
             Audit::record($db, $actor, 'IMPORT', 'salary', $month, new: ['employees' => count($seen)]);
             return ['count' => count($seen), 'unknown' => $unknown, 'withoutDays' => $withoutDays,
                 'fullMonth' => $fullMonth];
         });
     }
 
-    private static function setRow(Db $db, Actor $actor, int $id, string $month, array $cell, array $text): void
+    /** Saves the monthly salary and the days of a row. Returns the values for the payslip, see Payroll::calculate(). */
+    private static function setRow(Db $db, Actor $actor, int $id, string $month, array $cell, array $text): array
     {
         $read = static function (string $key, string $label, callable $parser) use ($cell, $text): ?int {
             try {
@@ -135,8 +136,8 @@ final class SalaryImport
         if ($old === null || $old['gross'] !== $gross || ($basic !== null && $old['basic'] !== $basic)) {
             Employees::setSalary($db, $actor, $id, $month, $gross, $basic);
         }
-        $slip = $db->row('SELECT id, manual_halves, deduction, deduction_note, sheet FROM payslips WHERE month = ? AND employee_id = ?',
-            [$month, $id]);
+        $slip = $db->row('SELECT manual_halves, deduction, deduction_note, sheet FROM payslips WHERE month = ? AND employee_id = ?',
+            [$month, $id]) ?? ['manual_halves' => null, 'deduction' => 0, 'deduction_note' => '', 'sheet' => ''];
         $new = [];
         if ($days !== null) {
             $new['manual_halves'] = $days;
@@ -169,9 +170,9 @@ final class SalaryImport
             $new['sheet'] = json_encode($kept + (json_decode($slip['sheet'], true) ?: []), JSON_THROW_ON_ERROR);
         }
         $before = array_intersect_key($slip, $new);
-        if ($new && $before != $new) {
-            $db->update('payslips', $slip['id'], $new);
+        if ($before != $new) {
             Audit::record($db, $actor, 'IMPORT', 'payslip', "$id $month", $before, $new);
         }
+        return $new;
     }
 }

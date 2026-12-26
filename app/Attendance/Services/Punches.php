@@ -40,7 +40,11 @@ final class Punches
 
     private const PERIOD_PATTERN = '~([0-9]{1,4}[/.-][0-9]{1,2}[/.-][0-9]{1,4})\s*(?:\~|-|–|to)\s*([0-9]{1,4}[/.-][0-9]{1,2}[/.-][0-9]{1,4})~iu';
 
-    /** @return array{added: int, known: int, from: ?string, to: ?string, warnings: list<string>} */
+    /**
+     * "from" and "to" are the days of the new punches. "months" are all open months of the file with punches of employees.
+     *
+     * @return array{added: int, known: int, from: ?string, to: ?string, months: list<string>, warnings: list<string>}
+     */
     public static function import(Db $db, Actor $actor, string $file, string $name, bool $monthFirst): array
     {
         [$rows, $bad] = self::read($file, $monthFirst);
@@ -49,15 +53,21 @@ final class Punches
         return $db->transaction(static function () use ($db, $actor, $name, $rows, $bad, $employees, $final): array {
             $import = $db->insert('punch_imports', ['file_name' => $name, 'username' => $actor->username,
                 'created_at' => Clock::timestamp()]);
-            $result = ['added' => 0, 'known' => 0, 'from' => null, 'to' => null, 'warnings' => []];
-            $unknown = $closed = [];
+            $result = ['added' => 0, 'known' => 0, 'from' => null, 'to' => null, 'months' => [], 'warnings' => []];
+            $unknown = $closed = $months = [];
             foreach ($rows as [$code, $at]) {
                 $id = $employees[self::simplify($code)] ?? null;
+                $month = substr($at, 0, 7);
                 if ($id === null) {
                     $unknown[$code] = true;
-                } elseif (isset($final[substr($at, 0, 7)])) {
-                    $closed[substr($at, 0, 7)] = true;
-                } elseif ($db->row('SELECT 1 FROM punches WHERE employee_id = ? AND at = ?', [$id, $at])) {
+                    continue;
+                }
+                if (isset($final[$month])) {
+                    $closed[$month] = true;
+                    continue;
+                }
+                $months[$month] = true;
+                if ($db->row('SELECT 1 FROM punches WHERE employee_id = ? AND at = ?', [$id, $at])) {
                     $result['known']++;
                 } else {
                     $db->insert('punches', ['employee_id' => $id, 'at' => $at, 'import_id' => $import]);
@@ -83,8 +93,9 @@ final class Punches
                 $db->run('DELETE FROM punch_imports WHERE id = ?', [$import]);
             }
             Audit::record($db, $actor, 'IMPORT', 'punches', $import, new: ['file' => $name]
-                + array_diff_key($result, ['warnings' => 1]));
-            return $result;
+                + array_diff_key($result, ['months' => 1, 'warnings' => 1]));
+            ksort($months);
+            return ['months' => array_keys($months)] + $result;
         });
     }
 
@@ -261,19 +272,22 @@ final class Punches
             . 'LEFT JOIN punches p ON p.import_id = i.id GROUP BY i.id ORDER BY i.id DESC LIMIT 20');
     }
 
-    /** Removes the punches that one file has added. */
-    public static function undo(Db $db, Actor $actor, int $id): void
+    /** Removes the punches that one file has added. @return list<string> their months */
+    public static function undo(Db $db, Actor $actor, int $id): array
     {
-        $db->transaction(static function () use ($db, $actor, $id): void {
+        return $db->transaction(static function () use ($db, $actor, $id): array {
             $import = $db->row('SELECT i.*, MIN(p.at) AS first, MAX(p.at) AS last FROM punch_imports i '
                 . 'LEFT JOIN punches p ON p.import_id = i.id WHERE i.id = ? GROUP BY i.id', [$id])
                 ?? throw new NotFoundError('This import no longer exists.');
             if ($import['first'] !== null) {
                 Payroll::requireOpen($db, substr($import['first'], 0, 10), substr($import['last'], 0, 10));
             }
+            $months = array_column($db->all('SELECT DISTINCT substr(at, 1, 7) AS month FROM punches WHERE import_id = ? ORDER BY 1',
+                [$id]), 'month');
             $db->run('DELETE FROM punches WHERE import_id = ?', [$id]);
             $db->run('DELETE FROM punch_imports WHERE id = ?', [$id]);
             Audit::record($db, $actor, 'UNDO_IMPORT', 'punches', $id, ['file' => $import['file_name']]);
+            return $months;
         });
     }
 }

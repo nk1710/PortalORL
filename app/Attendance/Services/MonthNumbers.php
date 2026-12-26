@@ -74,7 +74,7 @@ final class MonthNumbers
      * sum of the days, as in the sheet of the hospital. Otherwise they stay.
      *
      * @param array<int, array<string, int|null>> $numbers employee id => numbers
-     * @return array{count: int, fixed: list<string>} changed employees, and the names of those whose paid days stay
+     * @return array{count: int, fixed: array<int, string>} changed employees, and those whose paid days stay: id => name
      */
     public static function save(Db $db, Actor $actor, string $month, array $numbers): array
     {
@@ -88,9 +88,9 @@ final class MonthNumbers
                     $changed[$id] = true;
                 }
             }
-            if (array_intersect_key($changed, $before)) {
+            if ($changed && $isDraft) {
                 Payroll::calculate($db, $actor, $month);
-                $isAdjusted = false;
+                $entered = [];
                 foreach (array_intersect_key($slips(), $changed, $before) as $id => $slip) {
                     $manual = $slip['manual_halves'];
                     [$old, $new] = [self::sum($before[$id]), self::sum($slip)];
@@ -99,14 +99,13 @@ final class MonthNumbers
                     }
                     $limit = max($manual, self::employedHalves(Employees::get($db, $id), $month));
                     if (min($limit, $old) !== $manual) {
-                        $fixed[] = $slip['details']['name'];
+                        $fixed[$id] = $slip['details']['name'];
                     } elseif (min($limit, $new) !== $manual) {
-                        $db->update('payslips', $slip['id'], ['manual_halves' => min($limit, $new)]);
-                        $isAdjusted = true;
+                        $entered[$id] = ['manual_halves' => min($limit, $new)];
                     }
                 }
-                if ($isAdjusted) {
-                    Payroll::calculate($db, $actor, $month);
+                if ($entered) {
+                    Payroll::calculate($db, $actor, $month, $entered);
                 }
             }
             return ['count' => count($changed), 'fixed' => $fixed];

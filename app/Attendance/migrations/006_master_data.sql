@@ -46,6 +46,14 @@ CREATE TABLE month_numbers (
     PRIMARY KEY (employee_id, month)
 );
 
+-- The last entry of the audit log that a calculation has seen. Later ones can mean that the salary is out of date.
+ALTER TABLE pay_months ADD COLUMN calculated_after INTEGER NOT NULL DEFAULT 0;
+
+-- Every day with a punch is a full day now, as in the salary sheet of the hospital. An admin who has changed the
+-- shares of the shift wants the time to count, so there it stays that way.
+INSERT INTO settings (key, value) SELECT 'count_days', 'TIME'
+    WHERE EXISTS (SELECT 1 FROM settings WHERE key IN ('full_day_percent', 'half_day_percent'));
+
 -- The opening balances are in the new table now. The old columns stay, but nothing reads them any more.
 INSERT INTO month_numbers (employee_id, month, leave_balance)
     SELECT id, leave_opening_month, leave_opening FROM employees

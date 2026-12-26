@@ -155,7 +155,8 @@ use MedCare\ValidationError;
     $check('a wrong order of day and month is noticed', ValidationError::class,
         $error(static fn () => $read('log5.csv', ['Emp Code,Date/Time', '13,05/13/2026 08:00'])));
 
-    // Days of the accountant
+    // Days of the accountant, counted by time
+    Settings::save($db, $hr, ['count_days' => 'TIME']);
     $days = Days::between($db, '2026-01-01', '2026-01-31', $accountant)[$accountant];
     $status = static fn (string $day): string => $days["2026-01-$day"]['status'];
     $check('status of each kind of day', ['P', 'WO', 'A', 'P', 'MP', 'HD'],
@@ -242,9 +243,10 @@ use MedCare\ValidationError;
     Settings::save($db, $hr, ['pf_esi_from' => '2026-01']);
     Payroll::calculate($db, $hr, '2026-01');
     $slips = array_column(Payroll::slips($db, '2026-01'), null, 'employee_id');
-    // 31 days: only half of the 9th is missing now.
-    $check('payslip of the accountant', [61, 62, Units::roundToRupee(intdiv(2_100_000 * 61, 62))],
-        [$slips[$accountant]['paid_halves'], $slips[$accountant]['total_halves'], $slips[$accountant]['earnings']]);
+    // 31 days: work on Republic Day replaces the half of the 9th that is missing. The other half is extra.
+    $check('payslip of the accountant', [62, 62, 2_100_000, 1],
+        [$slips[$accountant]['paid_halves'], $slips[$accountant]['total_halves'], $slips[$accountant]['earnings'],
+            $slips[$accountant]['details']['days']['extra_halves']]);
     $check('a note is needed for an addition', ValidationError::class, $error(static fn () => Payroll::adjust($db, $hr,
         $slips[$accountant]['id'], ['addition' => 5000, 'addition_note' => '', 'deduction' => 0, 'deduction_note' => ''])));
     Payroll::adjust($db, $hr, $slips[$accountant]['id'],

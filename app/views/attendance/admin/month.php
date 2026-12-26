@@ -25,5 +25,6 @@ $query = ['branch' => $branch, 'department' => $department ?: ''];
     <?php endforeach ?>
   </table></div>
   <div class="day-legend"><?php foreach (Days::LABELS as $status => $label): ?><span><span class="day-code day-<?= strtolower($status) ?>"><?= e($status) ?></span> <?= e($label) ?></span><?php endforeach ?><span><span class="day-code day-p is-late">P</span> Late</span></div>
+  <p class="form-text mb-0"><?= $countsPunches ? 'Every day with a punch counts as a full day, also when a punch is missing.' : 'A day with a missing punch counts as absent until it is corrected.' ?> This can be changed in the <a href="<?= hr_url('/admin/settings') ?>">settings</a>.</p>
   <?php endif ?>
 </div>

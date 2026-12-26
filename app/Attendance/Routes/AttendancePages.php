@@ -55,6 +55,7 @@ final class AttendancePages
 
     public static function dashboard(Db $db): Response
     {
+        Payroll::refresh($db);
         $today = Clock::today();
         $yesterday = Clock::addDays($today, -1);
         $employees = array_column($db->all(...Employees::search('', '', 0, 'active')), null, 'id');
@@ -99,9 +100,10 @@ final class AttendancePages
     {
         [$month, $branch, $department] = self::filters();
         [$employees, $days] = self::loadMonth($db, $month, $branch, $department);
+        $settings = Settings::all($db);
         return Web::page('admin/month', 'Attendance', ['month' => $month, 'branch' => $branch, 'department' => $department,
             'departments' => Shifts::departments($db), 'employees' => $employees, 'days' => $days,
-            'totals' => Days::monthTotals($db, $month, $days, Settings::all($db))]);
+            'totals' => Days::monthTotals($db, $month, $days, $settings), 'countsPunches' => $settings['count_days'] === 'PUNCH']);
     }
 
     public static function export(Db $db): Response
@@ -180,18 +182,23 @@ final class AttendancePages
                 foreach ($result['warnings'] as $warning) {
                     Shared::flash($warning, 'warning');
                 }
-                return Web::redirect('/admin/import');
+                // The salary of everybody whose attendance is in the file is ready at once.
+                return Web::redirect('/admin/import', ['salary' => implode(' ', Payroll::follow($db, $result['months']))]);
             } catch (AppError $error) {
                 Shared::flashErrors($error);
             }
         }
-        return Web::page('admin/import', 'Import punches', ['imports' => Punches::imports($db)]);
+        $made = explode(' ', Request::query('salary'));
+        return Web::page('admin/import', 'Import punches', ['imports' => Punches::imports($db),
+            'salaries' => array_reverse(array_filter(Payroll::months($db),
+                static fn (array $month): bool => in_array($month['month'], $made, true)))]);
     }
 
     public static function undoImport(Db $db, int $id): Response
     {
-        return Web::run(static fn () => Punches::undo($db, Web::actor(), $id), 'The punches of this file were removed.',
-            '/admin/import');
+        return Web::run(static function () use ($db, $id): void {
+            Payroll::follow($db, Punches::undo($db, Web::actor(), $id));
+        }, 'The punches of this file were removed, and the salary was calculated again.', '/admin/import');
     }
 
     public static function roster(Db $db): Response

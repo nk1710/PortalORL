@@ -1,10 +1,10 @@
 <?php
 use Attendance\Month;
+use Attendance\TableForm;
 $filter = array_filter(['branch' => $branch, 'department' => $department ?: '']);
 $link = static fn (string $to): string => e(hr_url("/admin/leave/$to", $filter));
 $isFinal = $status === 'FINAL';
-// After a mistake, the form shows what was typed.
-$typed = static fn (string $key, int $id, string $value): string => is_string($_POST[$key][$id] ?? null) ? $_POST[$key][$id] : $value;
+$form = new TableForm();
 ?>
 <div class="page-head"><h1>Leave of the month</h1>
   <div class="month-nav no-print"><a class="btn btn-outline-primary" href="<?= $link(Month::add($month, -1)) ?>" aria-label="Month before">‹</a>
@@ -25,13 +25,13 @@ $typed = static fn (string $key, int $id, string $value): string => is_string($_
     <?php foreach ($rows as ['employee' => $employee, 'has' => $has, 'entered' => $entered, 'dated' => $dated, 'taken' => $taken]): $id = $employee['id']; ?>
     <tr data-leave><td><a href="<?= hr_url("/admin/master/$id") ?>"><?= e($employee['name']) ?></a><div class="small text-secondary"><?= e($employee['code'] . ' · ' . $employee['department']) ?></div></td>
       <td class="text-nowrap d-none d-md-table-cell"><?= show_date($employee['joined_on']) ?></td>
-      <td class="num"><input class="form-control form-control-sm number-input" name="has[<?= $id ?>]" value="<?= e($typed('has', $id, $entered === null ? '' : days($entered))) ?>" placeholder="<?= $has === null ? '' : days($has) ?>" inputmode="decimal" aria-label="Leave of <?= e($employee['name']) ?>"></td>
-      <td class="num"><input class="form-control form-control-sm number-input"<?= $isFinal ? ' disabled' : ' name="taken[' . $id . ']"' ?> value="<?= e($typed('taken', $id, $taken > $dated ? days($taken) : '')) ?>" placeholder="<?= days($dated) ?>" inputmode="decimal" aria-label="Leave taken by <?= e($employee['name']) ?>"></td>
+      <td class="num"><input class="form-control form-control-sm number-input" name="has[<?= $id ?>]" value="<?= $form->value('has', $id, $entered === null ? '' : days($entered)) ?>" placeholder="<?= $has === null ? '' : days($has) ?>" inputmode="decimal" aria-label="Leave of <?= e($employee['name']) ?>"></td>
+      <td class="num"><input class="form-control form-control-sm number-input"<?= $isFinal ? ' disabled' : ' name="taken[' . $id . ']"' ?> value="<?= $form->value('taken', $id, $taken > $dated ? days($taken) : '') ?>" placeholder="<?= days($dated) ?>" inputmode="decimal" aria-label="Leave taken by <?= e($employee['name']) ?>"></td>
       <td class="num"><strong data-left><?= $has === null ? '–' : days($has - $taken) ?></strong></td>
       <td class="small text-secondary"><?= $dated ? days($dated) . ' from approved requests' : '' ?></td></tr>
     <?php endforeach ?>
   </table></div>
-  <input type="hidden" name="complete" value="1">
   <button class="btn btn-primary mt-3">Save</button>
+  <?= $form->end() ?>
 </form>
 <?php endif ?>

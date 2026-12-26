@@ -162,7 +162,7 @@ final class EmployeePages
             $basic = $form->money('basic', 'Basic', false);
             $form->check();
             Employees::setSalary($db, Web::actor(), $id, $month, $gross, $basic);
-        }, 'The salary was saved.', "/admin/employees/$id");
+        }, 'The salary was saved. It stays the same every month until you change it again.', "/admin/employees/$id");
     }
 
     public static function resetLogin(Db $db, int $id): Response

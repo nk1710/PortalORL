@@ -90,9 +90,8 @@ final class App
 
         ['GET', '/admin/salary', Web::ADMIN, [PayrollPages::class, 'index']],
         ['POST', '/admin/salary/import', Web::ADMIN, [PayrollPages::class, 'import']],
-        ['GET', '/admin/salary/{month}', Web::ADMIN, [PayrollPages::class, 'month']],
+        ['GET POST', '/admin/salary/{month}', Web::ADMIN, [PayrollPages::class, 'month']],
         ['POST', '/admin/salary/{month}/calculate', Web::ADMIN, [PayrollPages::class, 'calculate']],
-        ['POST', '/admin/salary/{month}/table', Web::ADMIN, [PayrollPages::class, 'saveTable']],
         ['POST', '/admin/salary/{month}/finalize', Web::ADMIN, [PayrollPages::class, 'finalize']],
         ['POST', '/admin/salary/{month}/reopen', Web::ADMIN, [PayrollPages::class, 'reopen']],
         ['GET', '/admin/salary/{month}/export/{name}', Web::ADMIN, [PayrollPages::class, 'export']],

@@ -20,6 +20,9 @@ final class Days
         'L' => 'Paid leave', 'HL' => 'Half day leave', 'U' => 'Leave without pay', 'H' => 'Holiday', 'WO' => 'Day off',
         'HP' => 'Worked on a holiday', 'WP' => 'Worked on a day off', 'WFH' => 'Work from home',
     ];
+    /** What makes a full day. The salary sheet of the hospital counts every day with a punch. */
+    public const COUNTED_BY = ['PUNCH' => 'Every day with a punch is a full day',
+        'TIME' => 'The time between the punches decides'];
     public const ANY_WEEK_DAY = 7;
     /** Punches this close together are one person holding the finger twice. */
     private const SAME_PUNCH_MINUTES = 5;
@@ -27,8 +30,9 @@ final class Days
     /** Costs for grouping punches, see duties() */
     private const LONELY_PUNCH = 720;
     private const SHIFT_CHANGE = 30;
-    /** Earlier punches are read too, so that a row of nights is not cut in the middle. */
+    /** Earlier punches are read too, so that a row of nights is not cut in the middle; more of them when it is longer. */
     private const DAYS_BEFORE = 10;
+    private const DAYS_BEFORE_LONG_ROW = 60;
     private const MINUTES_WITHOUT_SHIFT = 480;
 
     /** @return array<int, array<string, array>> employee id => day => result, sorted by name */
@@ -69,7 +73,13 @@ final class Days
                 'corrections' => array_column($corrections[$id] ?? [], null, 'day')];
             $own = array_filter($shifts, static fn (array $shift): bool
                 => $shift['department_id'] === $employee['department_id'] && $shift['active']);
-            foreach (self::duties(self::afterBreak(array_column($punches[$id] ?? [], 'at'), $start), $own) as $duty) {
+            $times = self::afterBreak(array_column($punches[$id] ?? [], 'at'), $start);
+            if ($times === null) {
+                $all = array_column($db->all('SELECT at FROM punches WHERE employee_id = ? AND at >= ? AND at < ?',
+                    [$id, Clock::addDays($start, -self::DAYS_BEFORE_LONG_ROW), Clock::addDays($end, 3)]), 'at');
+                $times = self::afterBreak($all, $start) ?? $all;
+            }
+            foreach (self::duties($times, $own) as $duty) {
                 $facts['duties'][substr($duty[0], 0, 10)][] = $duty;
             }
             foreach ($leave[$id] ?? [] as $row) {
@@ -94,16 +104,19 @@ final class Days
         return $result;
     }
 
-    /** Leaves out the punches before the first long break, because their duty may have started even earlier. */
-    private static function afterBreak(array $punches, string $start): array
+    /**
+     * Leaves out the punches before the first long break, because their duty may have started even earlier.
+     * Returns null when there are punches before the start, but no break.
+     */
+    private static function afterBreak(array $punches, string $start): ?array
     {
         sort($punches);
         foreach ($punches as $index => $punch) {
-            if ($punch >= $start) {
-                break;
-            }
             if ($index && strtotime($punch) - strtotime($punches[$index - 1]) > self::MAX_DUTY_MINUTES * 60) {
                 return array_slice($punches, $index);
+            }
+            if ($punch >= $start) {
+                return $index ? null : $punches;
             }
         }
         return $punches;
@@ -233,8 +246,13 @@ final class Days
             $duties = [["$day {$correction['in_time']}",
                 ($isNextDay ? Clock::addDays($day, 1) : $day) . " {$correction['out_time']}", 2]];
         }
+        $leave = $facts['leave'][$day] ?? [];
         if ($duties) {
             $result = self::measure($result, $duties, $employee, $shifts, $settings);
+            if ($settings['count_days'] === 'PUNCH') {
+                // Who has taken half of the day as leave has worked the other half.
+                $result['worked'] = in_array(1, $leave, true) ? 1 : 2;
+            }
         }
         $isMissing = $duties && $result['minutes'] === 0;
         if ($fixedStatus !== '') {
@@ -255,7 +273,6 @@ final class Days
             return ['status' => $status[$result['worked'] ? 1 : 0], 'paid' => 2, 'extra_halves' => $result['worked'],
                 'late' => 0, 'early' => 0] + $result;
         }
-        $leave = $facts['leave'][$day] ?? [];
         $result['leave'] = min($leave['PAID'] ?? 0, 2 - $result['worked']);
         $result['paid'] = $result['worked'] + $result['leave'];
         $today = Clock::today();
@@ -264,11 +281,13 @@ final class Days
         }
         // Until the shift must be over, a short time only means that the person is still at work.
         $length = $result['shift']['minutes'] ?? self::MINUTES_WITHOUT_SHIFT;
-        $isRunning = !$correction && $duties && $result['worked'] < 2
+        $isRunning = !$correction && $duties && $result['minutes'] * 100 < $length * $settings['full_day_percent']
             && time() - strtotime($result['in']) < ($length + 240) * 60;
         $result['status'] = match (true) {
-            $result['worked'] === 2 => 'P',
             $isRunning => 'IN',
+            // The forgotten punch stays visible, also when the day counts.
+            $isMissing && $result['worked'] === 2 => 'MP',
+            $result['worked'] === 2 => 'P',
             $result['leave'] === 2 => 'L',
             $result['leave'] === 1 => 'HL',
             $isMissing => 'MP',
@@ -385,11 +404,12 @@ final class Days
     /**
      * Adds up a month of many employees, with the days off and the leave that an admin has entered as numbers.
      *
-     * With a number of days off, the paid days are the sum of worked days, days off, holidays and leave, but not more
-     * than the days of the month. That is how the salary sheet of the hospital counts.
+     * The paid days are the sum of worked days, days off, holidays and leave, but not more than the days of the month.
+     * That is how the salary sheet of the hospital counts: work on a day off or a holiday replaces an absence.
      *
      * @param array<int, array<string, array>> $days result of between() for the whole month
-     * @return array<int, array> employee id => totals; "counted_off" are the days off without the entered number
+     * @return array<int, array> employee id => totals; "counted_off" are the days off without the entered number, and
+     *     "has_attendance" is false for somebody who has no punch, no leave and no entry of an admin in the month
      */
     public static function monthTotals(Db $db, string $month, array $days, array $settings): array
     {
@@ -399,24 +419,26 @@ final class Days
             $total = self::totals($own, $settings);
             $off = $numbers[$id]['days_off'] ?? null;
             $leave = $numbers[$id]['undated_leave'] ?? 0;
-            $total += ['counted_off' => $total['off'], 'entered_off' => $off];
-            if ($off !== null || $leave) {
-                $before = $total['paid'] + $total['late_cut'];
-                $limit = 2 * count(array_filter($own, static fn (array $day): bool => $day['status'] !== ''));
-                $sum = $leave + ($off === null ? $before : $total['worked'] + $off + $total['holidays'] + $total['leave']);
-                $paid = min($sum, $limit);
-                if ($off !== null) {
-                    $total['off'] = $off;
-                    // Work on a day off replaces an absence first. Only the rest is extra.
-                    $total['extra_halves'] = min($total['extra_halves'], $sum - $paid);
-                }
-                $total['leave'] += $leave;
-                $total['absent'] = max(0, $total['absent'] + $before - $paid);
-                $total['late_cut'] = min($total['late_cut'], $paid);
-                $total['paid'] = $paid - $total['late_cut'];
-            }
+            $total += ['counted_off' => $total['off'], 'entered_off' => $off,
+                'has_attendance' => $leave > 0 || array_filter($own, self::isAttendance(...)) !== []];
+            $total['off'] = $off ?? $total['off'];
+            $total['leave'] += $leave;
+            $before = $total['paid'] + $total['late_cut'];
+            $limit = 2 * count(array_filter($own, static fn (array $day): bool => $day['status'] !== ''));
+            $sum = $total['worked'] + $total['off'] + $total['holidays'] + $total['leave'];
+            $paid = min($sum, $limit);
+            $total['extra_halves'] = min($total['extra_halves'], $sum - $paid);
+            $total['absent'] = max(0, $total['absent'] + $before - $paid);
+            $total['late_cut'] = min($total['late_cut'], $paid);
+            $total['paid'] = $paid - $total['late_cut'];
             $totals[$id] = $total;
         }
         return $totals;
+    }
+
+    /** Whether somebody came, had leave, or got a correction on this day. Being marked absent is not attendance. */
+    private static function isAttendance(array $day): bool
+    {
+        return $day['in'] !== null || $day['worked'] || $day['leave'] || ($day['correction']['status'] ?? 'A') !== 'A';
     }
 }

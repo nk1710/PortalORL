@@ -11,6 +11,7 @@ use Attendance\Services\Leaves;
 use Attendance\Services\Payroll;
 use Attendance\Services\Settings;
 use Attendance\Services\Shifts;
+use Attendance\TableForm;
 use Attendance\Web;
 use MedCare\AppError;
 use MedCare\Db;
@@ -80,7 +81,7 @@ final class LeavePages
         }
         $entries = [];
         foreach (['has' => Leaves::parseBalance(...), 'taken' => Leaves::parseDays(...)] as $key => $parser) {
-            foreach (Web::numbers($key, $names, $key === 'has' ? 'the leave' : 'the leave taken', $parser) as $id => $value) {
+            foreach (TableForm::numbers($key, $names, $key === 'has' ? 'the leave' : 'the leave taken', $parser) as $id => $value) {
                 $entries[$id][$key] = $value;
             }
         }

@@ -42,9 +42,11 @@ final class MyPages
         $month = Month::current();
         $week = Days::between($db, $today, Clock::addDays($today, 6), $id)[$id] ?? [];
         $days = Days::between($db, Month::first($month), Month::last($month), $id)[$id] ?? [];
+        $settings = Settings::all($db);
+        $total = Days::monthTotals($db, $month, [$id => $days], $settings)[$id];
         return Web::page('my/home', 'Home', [
-            'employee' => Employees::get($db, $id), 'week' => $week, 'month' => $month,
-            'total' => Days::monthTotals($db, $month, [$id => $days], Settings::all($db))[$id],
+            'employee' => Employees::get($db, $id), 'week' => $week, 'month' => $month, 'total' => $total,
+            'unpaid' => $settings['count_days'] === 'TIME' ? $total['missing'] : 0,
             'balance' => Leaves::balance($db, Web::user()),
             'holidays' => array_slice(Holidays::between($db, $today, Clock::addDays($today, 120), Web::user()['branch']), 0, 4),
             'open' => count(Leaves::all($db, $id, 'PENDING')) + count(Corrections::all($db, $id, 'PENDING')),

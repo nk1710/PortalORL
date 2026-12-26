@@ -5,10 +5,7 @@ namespace Attendance;
 
 use MedCare\Actor;
 use MedCare\AppError;
-use MedCare\BadValue;
 use MedCare\Db;
-use MedCare\Validation;
-use MedCare\ValidationError;
 use MedCare\Web as Shared;
 use Portal\Paths;
 use Portal\Request;
@@ -119,34 +116,6 @@ final class Web
     public static function redirect(string $path, array $query = []): Response
     {
         return Response::redirect(hr_url($path, $query));
-    }
-
-    /**
-     * Reads a column of a table in a form, such as "off[12]". The form must end with the field "complete", because PHP
-     * cuts off forms with very many fields without a word.
-     *
-     * @param array<int, string> $names employee id => name; other ids are ignored
-     * @param callable $parser throws BadValue
-     * @return array<int, int|null> employee id => number, or null for an empty field
-     */
-    public static function numbers(string $field, array $names, string $label, callable $parser): array
-    {
-        if (!Request::has('complete')) {
-            throw new ValidationError('The table is too long to be saved at once. Please choose a branch or a department first.');
-        }
-        $values = $errors = [];
-        foreach (is_array($_POST[$field] ?? null) ? $_POST[$field] : [] as $id => $value) {
-            if (!isset($names[$id]) || !is_string($value)) {
-                continue;
-            }
-            try {
-                $value = str_replace(',', '.', Validation::trim($value));
-                $values[$id] = $value === '' ? null : $parser($value);
-            } catch (BadValue $error) {
-                $errors[] = "{$names[$id]}: $label {$error->getMessage()}.";
-            }
-        }
-        return $errors ? throw new ValidationError($errors) : $values;
     }
 
     /** Runs a form action, shows the result and goes to the given page. The action may return its own message. */
