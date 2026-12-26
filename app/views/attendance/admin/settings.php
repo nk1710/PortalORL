@@ -1,4 +1,5 @@
 <?php
+use Attendance\Services\Days;
 use Attendance\Services\Employees;
 use Attendance\Services\Payroll;
 use MedCare\Units;
@@ -21,9 +22,10 @@ $months = array_map(static fn (int $month): string => date('F', mktime(0, 0, 0, 
   <div class="row g-3">
     <?= choice('week_off', 'Weekly day off of new employees', Employees::WEEK_OFF, $value('week_off'), help: 'Can be changed for each employee. The roster can move the day off in a week.') ?>
     <?= $number('grace_minutes', 'Minutes allowed to be late') ?>
-    <?= $number('full_day_percent', 'Full day from (% of the shift)', '75% of a 6 hour shift are 4:30 hours') ?>
-    <?= $number('half_day_percent', 'Half day from (% of the shift)', 'Less than this counts as absent') ?>
     <?= $number('lates_per_half_day', 'Late days that cost half a day', '3 means: every 3 late days cost half a day. 0 means no cut.') ?>
+    <?= choice('count_days', 'What is a full day', Days::COUNTED_BY, $value('count_days'), help: 'With the time, a day with only one punch counts as absent until it is corrected.') ?>
+    <?= $number('full_day_percent', 'Full day from (% of the shift)', 'Only when the time decides. 75% of a 6 hour shift are 4:30 hours.') ?>
+    <?= $number('half_day_percent', 'Half day from (% of the shift)', 'Only when the time decides. Less than this counts as absent.') ?>
   </div>
   <h2 class="mt-4">Paid leave</h2>
   <div class="row g-3">
@@ -47,5 +49,5 @@ $months = array_map(static fn (int $month): string => date('F', mktime(0, 0, 0, 
     <?= field('esi_limit', 'ESIC up to this gross (₹)', $value('esi_limit', Units::rupees($settings['esi_limit'])), ['required' => true, 'inputmode' => 'decimal']) ?>
   </div>
   <button class="btn btn-primary mt-4">Save settings</button>
-  <p class="form-text mt-2 mb-0">Final months do not change. Leave balances follow the new rules at once.</p>
+  <p class="form-text mt-2 mb-0">Final months do not change. The salary of this and the last month and the leave balances follow the new rules at once.</p>
 </form>

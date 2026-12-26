@@ -11,9 +11,10 @@ $time = static fn (?string $value): string => $value ? substr($value, 11) : '';
 <div class="page-head">
   <div><h1><?= e($employee['name']) ?></h1><span class="text-secondary"><?= e(implode(' · ', array_filter([$employee['code'], $employee['department'], Branches::label($employee['branch'])]))) ?></span></div>
   <?= view('attendance/month_nav', ['address' => "/admin/attendance/{$employee['id']}", 'month' => $month]) ?>
-  <a class="btn btn-outline-primary" href="<?= hr_url("/admin/employees/{$employee['id']}") ?>">Employee details</a>
+  <a class="btn btn-outline-primary" href="<?= hr_url("/admin/master/{$employee['id']}") ?>">Profile</a>
 </div>
 <?= view('attendance/totals', ['total' => $total]) ?>
+<?php if ($total['entered_off'] !== null): ?><p class="text-secondary">The number of days off was entered by hand. The days below have <?= days($total['counted_off']) ?>. It can be changed in the <a href="<?= hr_url("/admin/salary/$month") ?>">salary table</a>.</p><?php endif ?>
 <?php if ($isFinal): ?><div class="alert alert-info py-2">The salary of this month is final, so the attendance cannot be changed.</div>
 <?php elseif ($chosen): ?>
 <form method="post" action="<?= hr_url("/admin/attendance/{$employee['id']}/correct") ?>" class="panel" id="correct">

@@ -24,6 +24,15 @@
 .day-code.is-late { box-shadow: inset 0 -3px 0 #d9822b; }
 .day-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 14px; font-size: .84rem; color: var(--muted); }
 
+/* A grey number in a field was counted; a dark one was entered. */
+.number-input { width: 70px; margin-left: auto; text-align: right; font-weight: 600; }
+.number-input::placeholder { color: #929bb0; opacity: 1; font-weight: 400; }
+.number-input.is-money { width: 100px; }
+.paid-days { display: flex; justify-content: flex-end; align-items: center; gap: 4px; }
+.paid-days .number-input { margin-left: 0; }
+.salary-help { flex-basis: 300px; }
+.new-department { max-width: 340px; }
+
 /* Wide tables keep the name visible while they scroll sideways. */
 .month-table { font-size: .84rem; white-space: nowrap; }
 .month-table :is(th, td) { padding: 5px 1px; text-align: center; vertical-align: middle; }
@@ -33,6 +42,23 @@
 .month-table .sticky-name, .roster-table .sticky-name { text-align: left; padding-right: 12px; }
 .roster-table :is(th, td) { padding-left: 4px; padding-right: 4px; }
 .roster-table select { min-width: 108px; padding-left: 6px; padding-right: 22px; background-position: right 5px center; }
+.leave-table .month-start { border-left: 1px solid var(--bs-border-color); }
+.leave-table th { vertical-align: bottom; }
+.leave-table .entered { color: var(--muted); }
+.master-table { font-size: .84rem; }
+.master-table th { white-space: nowrap; }
+.master-table .long-text { min-width: 230px; }
+
+/* Profile of an employee with the uploaded documents */
+.profile-head { justify-content: flex-start; }
+.profile-photo { width: 84px; height: 84px; border-radius: 12px; object-fit: cover; flex: none; }
+.profile-photo.is-empty { display: grid; place-items: center; background: #dbe7fb; color: var(--navy); font-size: 2rem; font-weight: 700; }
+.profile-table td:first-child { width: 38%; }
+.profile-table td { overflow-wrap: anywhere; }
+.documents { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 16px; }
+.document { border: 1px solid var(--bs-border-color); border-radius: 10px; padding: 10px; }
+.document-view { display: grid; place-items: center; height: 170px; margin-bottom: 8px; border-radius: 6px; overflow: hidden; background: #f3f5f9; font-weight: 700; text-decoration: none; }
+.document-view img { max-width: 100%; max-height: 170px; }
 @media (max-width: 575.98px) {
   .sticky-name { min-width: 118px; white-space: normal; }
   .filters > * { flex: 1 1 140px; }

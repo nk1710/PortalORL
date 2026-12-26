@@ -5,6 +5,7 @@ namespace Attendance\Routes;
 
 use Attendance\Month;
 use Attendance\Services\Accounts;
+use Attendance\Services\Days;
 use Attendance\Services\Leaves;
 use Attendance\Services\Payroll;
 use Attendance\Services\Settings;
@@ -46,6 +47,7 @@ final class SettingsPages
                 $form = new FormReader();
                 $values = ['company_name' => $form->text('company_name', 'Company name', true, 60),
                     'employee_prefix' => $form->text('employee_prefix', 'Letters of the employee ID', false, 8),
+                    'count_days' => $form->choice('count_days', 'What is a full day', array_keys(Days::COUNTED_BY)),
                     'salary_days' => $form->choice('salary_days', 'Days of a month', array_keys(Payroll::SALARY_DAYS)),
                     'leave_backdated' => (int) ($form->choice('leave_backdated', 'Leave of the first months', ['0', '1'])),
                     'leave_per_month' => $form->parsed('leave_per_month', 'Leave per month', Leaves::parseDays(...)),
@@ -66,7 +68,7 @@ final class SettingsPages
                     throw new ValidationError('The employee ID starts with letters only, and the basic share cannot be zero.');
                 }
                 Settings::save($db, Web::actor(), $values);
-                Shared::flash('The settings were saved. Open months use them at the next calculation.');
+                Shared::flash('The settings were saved.');
                 return Web::redirect('/admin/settings');
             } catch (AppError $error) {
                 Shared::flashErrors($error);
@@ -77,8 +79,8 @@ final class SettingsPages
 
     public static function shifts(Db $db): Response
     {
-        return Web::page('admin/shifts', 'Departments and shifts',
-            ['departments' => Shifts::departments($db), 'shifts' => Shifts::all($db)]);
+        return Web::page('admin/shifts', 'Departments and shifts', ['departments' => Shifts::departments($db),
+            'list' => Shifts::departmentList($db), 'shifts' => Shifts::all($db)]);
     }
 
     private static function readShift(FormReader $form): array
@@ -90,14 +92,28 @@ final class SettingsPages
         return $values;
     }
 
+    private static function departmentName(): string
+    {
+        $form = new FormReader();
+        $name = $form->text('name', 'Department', true, Shifts::DEPARTMENT_LENGTH);
+        $form->check();
+        return $name;
+    }
+
     public static function addDepartment(Db $db): Response
     {
         return Web::run(static function () use ($db): void {
-            $form = new FormReader();
-            $name = $form->text('name', 'Department', true, 50);
-            $form->check();
-            Shifts::addDepartment($db, Web::actor(), $name);
-        }, 'The department was added. Now add its shifts.', '/admin/shifts');
+            Shifts::addDepartment($db, Web::actor(), self::departmentName());
+        }, 'The department was added. If it works in shifts, add them below.', '/admin/shifts');
+    }
+
+    public static function editDepartment(Db $db, int $id): Response
+    {
+        if (Request::form('action') === 'delete') {
+            return Web::run(static fn () => Shifts::deleteDepartment($db, Web::actor(), $id), 'The department was deleted.', '/admin/shifts');
+        }
+        return Web::run(static fn () => Shifts::renameDepartment($db, Web::actor(), $id, self::departmentName()),
+            'The department was renamed.', '/admin/shifts');
     }
 
     public static function addShift(Db $db): Response

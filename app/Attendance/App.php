@@ -5,7 +5,9 @@ namespace Attendance;
 
 use Attendance\Routes\AttendancePages;
 use Attendance\Routes\EmployeePages;
+use Attendance\Routes\LeavePages;
 use Attendance\Routes\Login;
+use Attendance\Routes\MasterPages;
 use Attendance\Routes\MyPages;
 use Attendance\Routes\PayrollPages;
 use Attendance\Routes\SettingsPages;
@@ -67,17 +69,29 @@ final class App
         ['GET POST', '/admin/employees/new', Web::ADMIN, [EmployeePages::class, 'create']],
         ['GET POST', '/admin/employees/import', Web::ADMIN, [EmployeePages::class, 'import']],
         ['GET', '/admin/employees/sample', Web::ADMIN, [EmployeePages::class, 'sample']],
-        ['POST', '/admin/employees/leave', Web::ADMIN, [EmployeePages::class, 'importLeave']],
         ['POST', '/admin/employees/logins', Web::ADMIN, [EmployeePages::class, 'createLogins']],
         ['GET POST', '/admin/employees/{id}', Web::ADMIN, [EmployeePages::class, 'edit']],
         ['POST', '/admin/employees/{id}/salary', Web::ADMIN, [EmployeePages::class, 'salary']],
         ['POST', '/admin/employees/{id}/login', Web::ADMIN, [EmployeePages::class, 'resetLogin']],
 
+        ['GET', '/admin/master', Web::ADMIN, [MasterPages::class, 'index']],
+        ['GET', '/admin/master/export', Web::ADMIN, [MasterPages::class, 'export']],
+        ['GET POST', '/admin/master/import', Web::ADMIN, [MasterPages::class, 'import']],
+        ['GET', '/admin/master/{id}', Web::ADMIN, [MasterPages::class, 'profile']],
+        ['POST', '/admin/master/{id}/documents', Web::ADMIN, [MasterPages::class, 'addDocuments']],
+        ['GET', '/admin/documents/{id}', Web::ADMIN, [MasterPages::class, 'document']],
+        ['POST', '/admin/documents/{id}/delete', Web::ADMIN, [MasterPages::class, 'deleteDocument']],
+
+        ['GET', '/admin/leave', Web::ADMIN, [LeavePages::class, 'year']],
+        ['GET', '/admin/leave/export', Web::ADMIN, [LeavePages::class, 'export']],
+        ['POST', '/admin/leave/import', Web::ADMIN, [LeavePages::class, 'import']],
+        ['POST', '/admin/leave/balances', Web::ADMIN, [LeavePages::class, 'importBalances']],
+        ['GET POST', '/admin/leave/{month}', Web::ADMIN, [LeavePages::class, 'month']],
+
         ['GET', '/admin/salary', Web::ADMIN, [PayrollPages::class, 'index']],
         ['POST', '/admin/salary/import', Web::ADMIN, [PayrollPages::class, 'import']],
-        ['GET', '/admin/salary/{month}', Web::ADMIN, [PayrollPages::class, 'month']],
+        ['GET POST', '/admin/salary/{month}', Web::ADMIN, [PayrollPages::class, 'month']],
         ['POST', '/admin/salary/{month}/calculate', Web::ADMIN, [PayrollPages::class, 'calculate']],
-        ['POST', '/admin/salary/{month}/deductions', Web::ADMIN, [PayrollPages::class, 'deductions']],
         ['POST', '/admin/salary/{month}/finalize', Web::ADMIN, [PayrollPages::class, 'finalize']],
         ['POST', '/admin/salary/{month}/reopen', Web::ADMIN, [PayrollPages::class, 'reopen']],
         ['GET', '/admin/salary/{month}/export/{name}', Web::ADMIN, [PayrollPages::class, 'export']],
@@ -89,6 +103,7 @@ final class App
         ['GET POST', '/admin/settings', Web::ADMIN, [SettingsPages::class, 'rules']],
         ['GET', '/admin/shifts', Web::ADMIN, [SettingsPages::class, 'shifts']],
         ['POST', '/admin/shifts/department', Web::ADMIN, [SettingsPages::class, 'addDepartment']],
+        ['POST', '/admin/shifts/department/{id}', Web::ADMIN, [SettingsPages::class, 'editDepartment']],
         ['POST', '/admin/shifts/new', Web::ADMIN, [SettingsPages::class, 'addShift']],
         ['POST', '/admin/shifts/{id}', Web::ADMIN, [SettingsPages::class, 'editShift']],
         ['GET POST', '/admin/admins', Web::ADMIN, [SettingsPages::class, 'admins']],

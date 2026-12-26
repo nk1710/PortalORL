@@ -4,7 +4,7 @@ use Attendance\Branches;
 use MedCare\Clock;
 $rows = ['Employee ID' => $employee['code'], 'Name' => $employee['name'], 'Branch' => Branches::label($employee['branch']),
     'Department' => $employee['department'], 'Designation' => $employee['designation'], 'Joining date' => Clock::displayDate($employee['joined_on']),
-    'Weekly day off' => Employees::WEEK_OFF[$employee['week_off']], 'Mobile' => $employee['phone'], 'UAN (PF)' => $employee['uan'],
+    'Weekly day off' => Employees::weekOffLabel($employee), 'Mobile' => $employee['phone'], 'UAN (PF)' => $employee['uan'],
     'ESIC number' => $employee['esi_no'], 'Bank account' => $employee['bank_account'], 'IFSC' => $employee['bank_ifsc']];
 ?>
 <div class="page-head"><h1>My details</h1></div>

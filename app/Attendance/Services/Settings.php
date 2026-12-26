@@ -13,8 +13,9 @@ final class Settings
     public const DEFAULTS = [
         'company_name' => 'ORL International Hospital',
         'employee_prefix' => 'ORL',
-        // Attendance: minutes, and the share of the shift that has to be worked
+        // Attendance: minutes, and the share of the shift that has to be worked when the time counts
         'week_off' => 2, // of new employees, see Employees::WEEK_OFF
+        'count_days' => 'PUNCH', // see Days::COUNTED_BY
         'grace_minutes' => 15,
         'full_day_percent' => 75,
         'half_day_percent' => 50,

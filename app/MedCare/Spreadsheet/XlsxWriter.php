@@ -9,9 +9,12 @@ use ZipArchive;
 /** Writes one sheet with a header line as an .xlsx file. */
 final class XlsxWriter
 {
-    /** Number format of every kind of column. "0.##%" would show a whole rate as "5.%". */
+    /**
+     * Number format of every kind of column. "0.##%" would show a whole rate as "5.%". A "code" is a number such as
+     * a bank account: its whole column is text, so Excel keeps all digits when somebody types into it.
+     */
     private const FORMATS = ['general' => null, 'money' => '#,##0.00', 'date' => 'd\-mmm\-yy', 'month' => 'mmm\-yy',
-        'rate' => '0.##%', 'whole_rate' => '0%', 'percent' => '0.00'];
+        'rate' => '0.##%', 'whole_rate' => '0%', 'percent' => '0.00', 'code' => '@'];
 
     private string $rows = '';
     private int $count = 0;
@@ -41,6 +44,14 @@ final class XlsxWriter
         $this->addRow($cells);
     }
 
+    /** Adds a line of text that runs over the empty cells next to it. */
+    public function note(string $text): void
+    {
+        $width = $this->widths[0];
+        $this->addRow($this->text(0, $text, $this->style('general', false)));
+        $this->widths[0] = $width;
+    }
+
     private function addRow(string $cells): void
     {
         $this->count++;
@@ -58,8 +69,8 @@ final class XlsxWriter
         if ($value === null || $value === '') {
             return '';
         }
-        if ($kind === 'text') {
-            return $this->text($index, Validation::string($value), $this->style('general', $bold));
+        if ($kind === 'text' || $kind === 'code') {
+            return $this->text($index, Validation::string($value), $this->style($kind === 'code' ? 'code' : 'general', $bold));
         }
         $format = isset(self::FORMATS[$kind]) ? $kind : 'general';
         if ($kind === 'date' || $kind === 'month') {
@@ -137,7 +148,9 @@ final class XlsxWriter
         $columns = '';
         foreach ($this->widths as $index => $width) {
             $number = $index + 1;
-            $columns .= "<col min=\"$number\" max=\"$number\" width=\"" . min(max($width, 8), 45) . '" customWidth="1"/>';
+            $columns .= "<col min=\"$number\" max=\"$number\" width=\"" . min(max($width, 8), 45) . '"'
+                . ($this->columns[$index]['kind'] === 'code' ? ' style="' . $this->style('code', false) . '"' : '')
+                . ' customWidth="1"/>';
         }
         $zip->addFromString('xl/worksheets/sheet1.xml', $head . "<worksheet xmlns=\"$main\">"
             . '<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>'

@@ -23,7 +23,7 @@ final class Files
     private const DARK = '0.12 0.10 0.42';
     private const GREY = '0.35 0.39 0.48';
 
-    private static function sheet(string $title, array $columns, array $rows, ?array $total = null): string
+    private static function sheet(string $title, array $columns, array $rows, ?array $total = null, array $notes = []): string
     {
         $writer = new XlsxWriter($title, array_map(
             static fn (array $column): array => ['label' => $column[0], 'kind' => $column[1]], $columns));
@@ -32,6 +32,9 @@ final class Files
         }
         if ($total) {
             $writer->add($total, true, 0, 'Total');
+        }
+        foreach ($notes as $note) {
+            $writer->note($note);
         }
         $file = Store::temporaryFile('xlsx');
         $writer->save($file);
@@ -56,15 +59,17 @@ final class Files
         $id = [['Employee ID', 'text'], ['Name', 'text']];
         [$columns, $row] = match ($list) {
             'salary' => [[...$id, ['Branch', 'text'], ['Department', 'text'], ['Designation', 'text'],
-                ['Monthly gross', 'money'], ['Paid days', 'number'], ['Days in month', 'number'], ['Basic', 'money'],
+                ['Days in month', 'number'], ['Present days', 'number'], ['Week off', 'number'], ['Holidays', 'number'],
+                ['Paid leave', 'number'], ['Overtime days used', 'number'], ['Absent or unpaid', 'number'],
+                ['Paid days', 'number'], ['Monthly gross', 'money'], ['Basic', 'money'],
                 ['HRA', 'money'], ['Special allowance', 'money'], ['Work on days off', 'money'], ['Addition', 'money'],
                 ['Addition for', 'text'], ['Total earnings', 'money'], ['PF', 'money'], ['ESIC', 'money'],
                 ['Other deduction', 'money'], ['Deduction for', 'text'], ['Total deductions', 'money'],
                 ['Net salary', 'money'], ['PF of employer', 'money'], ['ESIC of employer', 'money'],
                 ['Cost for the company', 'money']],
                 static fn (array $slip): array => [...$start($slip), Payroll::branchLabel($slip),
-                    $slip['details']['department'], $slip['details']['designation'], $slip['gross'], days($slip['paid_halves']),
-                    days($slip['total_halves']), $slip['basic_pay'], $slip['hra_pay'], $slip['special_pay'],
+                    $slip['details']['department'], $slip['details']['designation'], ...self::dayNumbers($slip),
+                    $slip['gross'], $slip['basic_pay'], $slip['hra_pay'], $slip['special_pay'],
                     $slip['extra_pay'], $slip['addition'], $slip['addition_note'], $slip['earnings'], $slip['pf'],
                     $slip['esi'], $slip['deduction'], $slip['deduction_note'], $slip['deductions'], $slip['net'],
                     $slip['employer_pf'], $slip['employer_esi'],
@@ -91,7 +96,26 @@ final class Files
         }
         $rows = array_map($row, array_values($slips));
         return self::sheet("$title " . Month::name($month), $columns, $rows,
-            $list === 'sheet' ? null : self::sums($columns, $rows)); // a total would be read as an employee
+            $list === 'sheet' ? null : self::sums($columns, $rows), // a total would be read as an employee
+            $list === 'salary' ? ['', self::holidayText($db, $month, $branch)] : []);
+    }
+
+    /** Days of a payslip: in the month, present, off, holidays, paid leave, overtime, unpaid, and paid altogether. */
+    private static function dayNumbers(array $slip): array
+    {
+        $days = $slip['details']['days'];
+        $overtime = (json_decode($slip['sheet'], true) ?: [])['ot_adjusted'] ?? 0;
+        return array_map(days(...), [$slip['total_halves'], $days['worked'], $days['off'], $days['holidays'], $days['leave'],
+            $overtime, $days['absent'] + $days['late_cut'], $slip['paid_halves']]);
+    }
+
+    /** "Holidays in November 2026: 08-Nov-2026 Diwali" */
+    public static function holidayText(Db $db, string $month, string $branch = ''): string
+    {
+        $holidays = array_map(static fn (array $holiday): string => Clock::displayDate($holiday['day']) . ' ' . $holiday['name']
+            . ($holiday['branch'] === '' ? '' : ' (' . Branches::label($holiday['branch']) . ')'),
+            Holidays::between($db, Month::first($month), Month::last($month), $branch === '' ? null : $branch));
+        return 'Holidays in ' . Month::name($month) . ': ' . ($holidays ? implode(', ', $holidays) : 'none');
     }
 
     /** @return array{list<array>, callable} columns, and the function that makes the row of a payslip */
@@ -121,7 +145,7 @@ final class Files
             return [++$number, $slip['details']['code'], $slip['details']['name'], $slip['details']['designation'],
                 Clock::displayDate($slip['details']['joined_on']), $slip['gross'], $basic, $hra, $da,
                 $slip['gross'] - $basic - $hra - $da, $slip['earnings'],
-                days($kept['working'] ?? max(0, $all - $days['off'] - $days['holidays'])), days($days['off']),
+                days(max(0, $all - $days['off'] - $days['holidays'])), days($days['off']),
                 days($days['holidays']), days($days['worked']), Units::divideHalfUp($slip['gross'] * 2, $all),
                 days($days['leave']), days(max(0, $slip['total_halves'] - $slip['paid_halves'])), days($overtime['now']),
                 days($overtime['before']), days($overtime['adjusted']),
@@ -130,8 +154,12 @@ final class Files
         }];
     }
 
-    /** One row per employee and one column per day. */
-    public static function attendance(string $month, array $employees, array $days, array $settings): string
+    /**
+     * One row per employee and one column per day.
+     *
+     * @param array<int, array> $totals result of Days::monthTotals()
+     */
+    public static function attendance(string $month, array $employees, array $days, array $totals): string
     {
         $columns = [['Employee ID', 'text'], ['Name', 'text'], ['Branch', 'text'], ['Department', 'text']];
         for ($day = 1; $day <= Month::days($month); $day++) {
@@ -142,13 +170,43 @@ final class Files
         }
         $rows = [];
         foreach ($employees as $employee) {
-            $total = Days::totals($days[$employee['id']], $settings);
+            $total = $totals[$employee['id']];
             $rows[] = [$employee['code'], $employee['name'], Branches::label($employee['branch']), $employee['department'],
                 ...array_column(array_values($days[$employee['id']]), 'status'), days($total['worked']), days($total['leave']),
                 days($total['off']), days($total['holidays']), days($total['absent']), days($total['paid']), $total['lates'],
                 hours($total['extra'])];
         }
         return self::sheet('Attendance ' . Month::name($month), $columns, $rows);
+    }
+
+    /** The leave register of a year in the format of the hospital. It can be changed in Excel and imported again. */
+    public static function leaveRegister(int $year, array $rows): string
+    {
+        $columns = [['Employee ID', 'text'], ['Name', 'text'], ['DOJ', 'date']];
+        for ($number = 1; $number <= 12; $number++) {
+            array_push($columns, [date('M', mktime(0, 0, 0, $number, 1)), 'number'], ['Taken', 'number']);
+        }
+        array_push($columns, ['Total leave', 'number'], ['Total taken', 'number'], ['Left', 'number']);
+        $lines = [];
+        foreach ($rows as ['employee' => $employee, 'months' => $months, 'total' => $total, 'taken' => $taken, 'left' => $left]) {
+            $line = [$employee['code'], $employee['name'], $employee['joined_on']];
+            foreach ($months as $month) {
+                array_push($line, $month['has'] === null ? null : days($month['has']), $month['taken'] ? days($month['taken']) : null);
+            }
+            $lines[] = [...$line, $total === null ? null : days($total), days($taken), $left === null ? null : days($left)];
+        }
+        return self::sheet("Leave register $year", $columns, $lines);
+    }
+
+    /** All data of the employees with the headings of the hospital. It can be changed in Excel and imported again. */
+    public static function masterData(array $employees): string
+    {
+        $rows = [];
+        foreach (array_values($employees) as $index => $employee) {
+            $rows[] = array_values(MasterData::row($employee, $index + 1));
+        }
+        return self::sheet('Master data', array_map(
+            static fn (array $column): array => [$column['label'], $column['kind']], array_values(MasterData::COLUMNS)), $rows);
     }
 
     /** The staff list that can be filled in and imported. */

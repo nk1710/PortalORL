@@ -12,7 +12,7 @@ $query = ['branch' => $branch, 'department' => $department ?: ''];
   <div class="table-responsive"><table class="table table-sm month-table mb-0">
     <thead><tr><th class="sticky-name">Employee</th><th class="num">Paid</th><th class="num">Absent</th><th class="num">Leave</th><th class="num">Late</th>
       <?php foreach (array_keys(reset($days)) as $day): $date = new DateTimeImmutable($day); ?><th class="<?= $date->format('w') === '0' ? 'is-sunday' : '' ?>"><?= $date->format('j') ?><br><?= substr($date->format('D'), 0, 2) ?></th><?php endforeach ?></tr></thead>
-    <?php foreach ($employees as $employee): $total = Days::totals($days[$employee['id']], $settings); ?>
+    <?php foreach ($employees as $employee): $total = $totals[$employee['id']]; ?>
     <tr><td class="sticky-name"><a href="<?= e(hr_url("/admin/attendance/{$employee['id']}", ['month' => $month])) ?>"><?= e($employee['name']) ?></a><div class="small text-secondary"><?= e($employee['code'] . ' · ' . $employee['department']) ?></div></td>
       <td class="num"><strong><?= days($total['paid']) ?></strong></td><td class="num"><?= days($total['absent']) ?></td><td class="num"><?= days($total['leave']) ?></td><td class="num"><?= $total['lates'] ?></td>
       <?php foreach ($days[$employee['id']] as $day => $result):
@@ -25,5 +25,6 @@ $query = ['branch' => $branch, 'department' => $department ?: ''];
     <?php endforeach ?>
   </table></div>
   <div class="day-legend"><?php foreach (Days::LABELS as $status => $label): ?><span><span class="day-code day-<?= strtolower($status) ?>"><?= e($status) ?></span> <?= e($label) ?></span><?php endforeach ?><span><span class="day-code day-p is-late">P</span> Late</span></div>
+  <p class="form-text mb-0"><?= $countsPunches ? 'Every day with a punch counts as a full day, also when a punch is missing.' : 'A day with a missing punch counts as absent until it is corrected.' ?> This can be changed in the <a href="<?= hr_url('/admin/settings') ?>">settings</a>.</p>
   <?php endif ?>
 </div>

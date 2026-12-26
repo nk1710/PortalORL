@@ -1,6 +1,6 @@
 <div class="page-head"><h1>Admins</h1></div>
 <div class="panel">
-  <p class="text-secondary">Every admin sees all salaries and can approve requests. Give this login only to people who need it.</p>
+  <p class="text-secondary">Every admin has all rights: change salaries, days, attendance and leave, add employees and departments, upload documents, and change the settings. Add a login of its own for HR below. The audit log shows who has changed what. Give these logins only to people who need them.</p>
   <div class="table-responsive"><table class="table align-middle mb-0">
     <thead><tr><th>Username</th><th>Active</th><th>New password</th><th></th></tr></thead>
     <?php foreach ($admins as $admin): $form = "admin-{$admin['id']}"; ?>

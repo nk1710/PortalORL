@@ -1,7 +1,13 @@
+<?php use Attendance\Month; ?>
 <div class="page-head"><h1>Import punches</h1></div>
-<form method="post" enctype="multipart/form-data" class="panel">
+<?php foreach ($salaries as $row): ?>
+<div class="panel d-flex flex-wrap align-items-center gap-3">
+  <div class="flex-grow-1"><strong>The salary of <?= e(Month::name($row['month'])) ?> is ready:</strong> <?= $row['employees'] ?> employee(s) with attendance, <?= money($row['net']) ?> altogether. You can check and change it.</div>
+  <a class="btn btn-primary" href="<?= hr_url("/admin/salary/{$row['month']}") ?>">Open the salary</a></div>
+<?php endforeach ?>
+<form method="post" action="<?= hr_url('/admin/import') ?>" enctype="multipart/form-data" class="panel">
   <?= csrf() ?>
-  <p>Export the attendance report of the biometric machine as Excel and choose it here. You can import the same days again: punches that are already there are not added twice.</p>
+  <p>Export the attendance report of the biometric machine as Excel and choose it here. The salary of everybody in it is made at once. You can import the same days again: punches that are already there are not added twice.</p>
   <div class="row g-3 align-items-end">
     <div class="col-md-5"><label class="form-label required" for="file">Excel or CSV file</label><input class="form-control" type="file" id="file" name="file" accept=".xlsx,.xls,.csv" required></div>
     <?= choice('date_order', 'Dates written as text', ['day' => 'Day first (31/12/2026)', 'month' => 'Month first (12/31/2026)'], 'day', 'col-md-4') ?>

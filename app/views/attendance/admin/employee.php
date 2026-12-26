@@ -1,15 +1,16 @@
 <?php
 use Attendance\Month;
 use Attendance\Services\Employees;
+use Attendance\Services\MasterData;
 use Attendance\Services\Shifts;
 use Attendance\Branches;
 use MedCare\Units;
 use Portal\Request;
 $isNew = $id === null;
-$opening = $employee['leave_opening'] === null ? '' : days($employee['leave_opening']);
 ?>
 <div class="page-head"><h1><?= $isNew ? 'New employee' : e($employee['name']) ?></h1>
-  <?php if (!$isNew): ?><a class="btn btn-outline-primary" href="<?= hr_url("/admin/attendance/$id") ?>">Attendance</a><?php endif ?></div>
+  <?php if (!$isNew): ?><div class="d-flex gap-2"><a class="btn btn-outline-primary" href="<?= hr_url("/admin/master/$id") ?>">Profile and documents</a>
+    <a class="btn btn-outline-primary" href="<?= hr_url("/admin/attendance/$id") ?>">Attendance</a></div><?php endif ?></div>
 <form method="post" class="panel">
   <?= csrf() ?>
   <h2>Person and work</h2>
@@ -20,16 +21,34 @@ $opening = $employee['leave_opening'] === null ? '' : days($employee['leave_open
     <?= choice('branch', 'Branch', ['' => 'Not entered'] + Branches::ALL, $employee['branch']) ?>
     <div class="col-md-4"><label class="form-label required" for="department_id">Department</label>
       <select class="form-select" id="department_id" name="department_id" required data-department><option value="">Please choose</option>
-        <?php foreach ($departments as $key => $label): ?><option value="<?= $key ?>"<?= selected((string) $key === (string) $employee['department_id']) ?>><?= e($label) ?></option><?php endforeach ?></select></div>
+        <?php foreach ($departments as $key => $label): ?><option value="<?= $key ?>"<?= selected((string) $key === (string) $employee['department_id']) ?>><?= e($label) ?></option><?php endforeach ?>
+        <option value="new"<?= selected($employee['department_id'] === 'new') ?>>+ Add a new department</option></select>
+      <input class="form-control mt-2" id="new_department" name="new_department" value="<?= e(Request::form('new_department')) ?>" maxlength="<?= Shifts::DEPARTMENT_LENGTH ?>" placeholder="Name of the new department" aria-label="Name of the new department"<?= $employee['department_id'] === 'new' ? '' : ' hidden' ?>></div>
     <?= field('designation', 'Designation', $employee['designation'], ['maxlength' => 100]) ?>
     <div class="col-md-4"><label class="form-label" for="shift_id">Usual shift</label>
       <select class="form-select" id="shift_id" name="shift_id"><option value="0">Changes: choose by the first punch</option>
         <?php foreach ($shifts as $key => $shift): if (!$shift['active'] && (string) $key !== (string) $employee['shift_id']) { continue; } ?>
         <option value="<?= $key ?>" data-department="<?= $shift['department_id'] ?>"<?= selected((string) $key === (string) $employee['shift_id']) ?>><?= e($shift['department'] . ': ' . Shifts::label($shift)) ?></option><?php endforeach ?></select></div>
     <?= choice('week_off', 'Weekly day off', Employees::WEEK_OFF, $employee['week_off']) ?>
-    <?= field('phone', 'Mobile', $employee['phone'], ['inputmode' => 'tel']) ?>
+    <?= field('weekly_offs', 'Number of days off per week', $employee['weekly_offs'], ['type' => 'number', 'min' => 0, 'max' => 6, 'required' => true, 'help' => 'Usually 1. For one month only, enter the number in the salary table.']) ?>
     <?= field('joined_on', 'Joining date', $employee['joined_on'], ['type' => 'date', 'required' => true]) ?>
     <?php if (!$isNew): ?><?= field('left_on', 'Last working day', $employee['left_on'], ['type' => 'date', 'help' => 'Only when the employee leaves']) ?><?php endif ?>
+    <?= field('payroll_status', 'Payroll status', $employee['payroll_status'], ['maxlength' => MasterData::LENGTHS['payroll_status']]) ?>
+  </div>
+  <h2 class="mt-4">Personal data</h2>
+  <div class="row g-3">
+    <?= choice('gender', 'Gender', Employees::GENDERS, $employee['gender']) ?>
+    <?= field('born_on', 'Date of birth', $employee['born_on'], ['type' => 'date']) ?>
+    <?= field('phone', 'Mobile', $employee['phone'], ['inputmode' => 'tel']) ?>
+    <?= field('email', 'E-mail', $employee['email'], ['type' => 'email', 'maxlength' => 100]) ?>
+    <?= field('father_name', "Father's name", $employee['father_name'], ['maxlength' => 100]) ?>
+    <?= field('spouse_name', 'Spouse name', $employee['spouse_name'], ['maxlength' => 100]) ?>
+    <?= field('permanent_address', 'Permanent address', $employee['permanent_address'], ['maxlength' => 300, 'width' => 'col-md-9']) ?>
+    <?= field('permanent_pin', 'PIN', $employee['permanent_pin'], ['maxlength' => 7, 'inputmode' => 'numeric', 'width' => 'col-md-3']) ?>
+    <?= field('current_address', 'Current address', $employee['current_address'], ['maxlength' => 300, 'width' => 'col-md-9']) ?>
+    <?= field('current_pin', 'PIN', $employee['current_pin'], ['maxlength' => 7, 'inputmode' => 'numeric', 'width' => 'col-md-3']) ?>
+    <?= field('aadhaar', 'Aadhaar number', $employee['aadhaar'], ['maxlength' => 14, 'autocomplete' => 'off', 'help' => '12 digits']) ?>
+    <?= field('pan', 'PAN', $employee['pan'], ['maxlength' => 10, 'autocomplete' => 'off', 'help' => 'Such as ABCDE1234F']) ?>
   </div>
   <?php if ($isNew): ?>
   <h2 class="mt-4">Salary per month</h2>
@@ -45,14 +64,18 @@ $opening = $employee['leave_opening'] === null ? '' : days($employee['leave_open
       <div class="form-check"><input class="form-check-input" type="checkbox" id="has_esi" name="has_esi"<?= checked((bool) $employee['has_esi']) ?>><label class="form-check-label" for="has_esi">ESIC up to <?= money($settings['esi_limit']) ?></label></div></div>
     <?= field('uan', 'UAN', $employee['uan'], ['maxlength' => 20, 'inputmode' => 'numeric']) ?>
     <?= field('esi_no', 'ESIC number', $employee['esi_no'], ['maxlength' => 20, 'inputmode' => 'numeric']) ?>
+    <?= field('bank_name', 'Bank name', $employee['bank_name'], ['maxlength' => 100]) ?>
     <?= field('bank_account', 'Bank account', $employee['bank_account'], ['maxlength' => 30, 'autocomplete' => 'off']) ?>
     <?= field('bank_ifsc', 'IFSC', $employee['bank_ifsc'], ['maxlength' => 11]) ?>
   </div>
   <h2 class="mt-4">Paid leave</h2>
-  <p class="text-secondary">For somebody who already works here, enter the balance of a month. Leave empty to count from the joining date.<?= $isNew ? '' : ' Left now: <strong>' . days($balance) . ' days</strong>.' ?></p>
+  <?php if ($isNew): ?>
+  <div class="row g-3"><?= field('leave_balance', 'Balance in days', Request::form('leave_balance'), ['inputmode' => 'decimal', 'width' => 'col-md-6', 'help' => 'Only for somebody who already works here: what is left now, with the leave of ' . Month::name(Month::current()) . '. Empty counts from the joining date.']) ?></div>
+  <?php else: ?><p class="mb-0">Left now: <strong><?= days($balance) ?> days</strong>. It can be changed in the <a href="<?= hr_url('/admin/leave/' . Month::current()) ?>">leave register</a>.</p><?php endif ?>
+  <h2 class="mt-4">Other</h2>
   <div class="row g-3">
-    <?= field('leave_opening', 'Balance in days', Request::form('leave_opening', $opening), ['inputmode' => 'decimal']) ?>
-    <?= field('leave_opening_month', 'Balance of the month', $employee['leave_opening_month'] ?: Month::current(), ['type' => 'month', 'help' => 'Including the leave of this month']) ?>
+    <?= field('assets', 'Assets', $employee['assets'], ['maxlength' => 300, 'width' => 'col-md-6', 'help' => 'Such as a laptop, a SIM card or keys']) ?>
+    <?= field('remarks', 'Remarks', $employee['remarks'], ['maxlength' => 500, 'width' => 'col-md-6']) ?>
   </div>
   <?php if (!$isNew): ?><div class="form-check mt-4"><input class="form-check-input" type="checkbox" id="login_active" name="login_active"<?= checked((bool) $employee['login_active']) ?>><label class="form-check-label" for="login_active">May log in to the employee portal</label></div><?php endif ?>
   <button class="btn btn-primary mt-4"><?= $isNew ? 'Add employee' : 'Save' ?></button>
@@ -66,7 +89,7 @@ $opening = $employee['leave_opening'] === null ? '' : days($employee['leave_open
 <div class="row g-3">
   <div class="col-lg-8"><form method="post" id="salaryform" action="<?= hr_url("/admin/employees/$id/salary") ?>" class="panel h-100"><?= csrf() ?>
     <h2>Salary per month</h2>
-    <p class="text-secondary">To change a salary, click <strong>Edit</strong> on its row, enter the new amount and save. A new month adds a raise; an existing month is replaced.</p>
+    <p class="text-secondary">The salary stays the same every month until you change it. For a raise, choose its first month and enter the new amount. To correct an entry, click <strong>Edit</strong> on its row.</p>
     <table class="table"><thead><tr><th>From</th><th class="num">Gross</th><th class="num">Basic</th><th></th></tr></thead>
       <?php foreach ($salaries as $salary): ?><tr<?= $salary['from_month'] === $editMonth ? ' class="table-active"' : '' ?>><td><?= e(Month::name($salary['from_month'])) ?></td><td class="num"><?= money($salary['gross']) ?></td><td class="num"><?= money($salary['basic']) ?></td><td class="text-end"><a href="<?= e(hr_url("/admin/employees/$id", ['salary' => $salary['from_month']])) ?>#salaryform">Edit</a></td></tr><?php endforeach ?></table>
     <div class="row g-3 align-items-end">

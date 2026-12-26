@@ -9,7 +9,9 @@ use Attendance\Services\Days;
 use Attendance\Services\Employees;
 use Attendance\Services\Files;
 use Attendance\Services\Holidays;
+use Attendance\Services\LeaveRegister;
 use Attendance\Services\Leaves;
+use Attendance\Services\MonthNumbers;
 use Attendance\Services\Payroll;
 use Attendance\Services\Punches;
 use Attendance\Services\SalaryImport;
@@ -153,7 +155,8 @@ use MedCare\ValidationError;
     $check('a wrong order of day and month is noticed', ValidationError::class,
         $error(static fn () => $read('log5.csv', ['Emp Code,Date/Time', '13,05/13/2026 08:00'])));
 
-    // Days of the accountant
+    // Days of the accountant, counted by time
+    Settings::save($db, $hr, ['count_days' => 'TIME']);
     $days = Days::between($db, '2026-01-01', '2026-01-31', $accountant)[$accountant];
     $status = static fn (string $day): string => $days["2026-01-$day"]['status'];
     $check('status of each kind of day', ['P', 'WO', 'A', 'P', 'MP', 'HD'],
@@ -204,9 +207,9 @@ use MedCare\ValidationError;
         [$day['status'], $day['paid'], Leaves::balances($db, Employees::get($db, $accountant), '2026-01')['2026-01']]);
     $check('nobody can cancel the leave of another employee', NotFoundError::class,
         $error(static fn () => Leaves::cancel($db, new Actor($nurse, 'ORL002'), $nurse, $request)));
-    Employees::update($db, $hr, $nurse, ['leave_opening' => 9, 'leave_opening_month' => '2025-12']);
-    $check('an opening balance, lapsing at the end of the year', [9, 3],
-        array_values(Leaves::balances($db, Employees::get($db, $nurse), '2026-01')));
+    MonthNumbers::set($db, $hr, $nurse, '2025-12', ['leave_balance' => 9]);
+    $check('an entered balance, lapsing at the end of the year', [9, 3],
+        array_values(array_slice(Leaves::balances($db, Employees::get($db, $nurse), '2026-01'), -2)));
 
     // Holidays
     $check('holiday list', 2, Holidays::add($db, $hr, Holidays::read($csv('holidays.csv',
@@ -240,9 +243,10 @@ use MedCare\ValidationError;
     Settings::save($db, $hr, ['pf_esi_from' => '2026-01']);
     Payroll::calculate($db, $hr, '2026-01');
     $slips = array_column(Payroll::slips($db, '2026-01'), null, 'employee_id');
-    // 31 days: only half of the 9th is missing now.
-    $check('payslip of the accountant', [61, 62, Units::roundToRupee(intdiv(2_100_000 * 61, 62))],
-        [$slips[$accountant]['paid_halves'], $slips[$accountant]['total_halves'], $slips[$accountant]['earnings']]);
+    // 31 days: work on Republic Day replaces the half of the 9th that is missing. The other half is extra.
+    $check('payslip of the accountant', [62, 62, 2_100_000, 1],
+        [$slips[$accountant]['paid_halves'], $slips[$accountant]['total_halves'], $slips[$accountant]['earnings'],
+            $slips[$accountant]['details']['days']['extra_halves']]);
     $check('a note is needed for an addition', ValidationError::class, $error(static fn () => Payroll::adjust($db, $hr,
         $slips[$accountant]['id'], ['addition' => 5000, 'addition_note' => '', 'deduction' => 0, 'deduction_note' => ''])));
     Payroll::adjust($db, $hr, $slips[$accountant]['id'],
@@ -283,8 +287,9 @@ use MedCare\ValidationError;
         substr_count($bytes, '/Type /Page ')]);
     $list = Files::salaryList($db, '2026-01', 'salary', '');
     $sheet = Sheet::read($list, ['employeeid', 'netsalary']);
-    $last = $sheet->rows[array_key_last($sheet->rows)];
-    $check('the salary register has everybody and the total', [3, array_sum(array_column(Payroll::slips($db, '2026-01'), 'net'))],
+    $last = array_values(array_filter($sheet->rows, static fn (array $row): bool => $row[0] === 'Total'))[0];
+    $check('the salary register has everybody, the total and the holidays',
+        [4, array_sum(array_column(Payroll::slips($db, '2026-01'), 'net'))],
         [count($sheet->rows), (int) round($last[array_search('Net salary', $sheet->headers, true)] * 100)]);
     foreach (['bank', 'pf', 'esic'] as $name) {
         $check("$name list", true, filesize(Files::salaryList($db, '2026-01', $name, 'palwal')) > 1000);
@@ -297,7 +302,7 @@ use MedCare\ValidationError;
     $check('the sample staff list can be imported', '1 employee(s) added.', Employees::import($db, $hr, $sample));
     $person = $db->row("SELECT * FROM employees WHERE code = 'ORL003'");
     $check('values of the staff list', ['12' === $person['device_code'], '2026-04-01', 9, Month::current()],
-        [true, $person['joined_on'], $person['leave_opening'], $person['leave_opening_month']]);
+        [true, $person['joined_on'], ...array_values($db->row('SELECT leave_balance, month FROM month_numbers WHERE employee_id = ?', [$person['id']]))]);
     $check('a mistake imports nothing', [ValidationError::class, 3], [$error(static fn () => Employees::import($db, $hr,
         $csv('staff.csv', ['Name,Department,Joining date,Monthly gross', 'Right,HR,01/02/2026,20000', 'Wrong,Nowhere,01/02/2026,20000']))),
         (int) $db->value('SELECT COUNT(*) FROM employees')]);
@@ -352,10 +357,10 @@ use MedCare\ValidationError;
 
     // PF and ESIC ticks of the salary table
     $slipIn = static fn (int $id): array => array_column(Payroll::slips($db, '2026-02'), null, 'employee_id')[$id];
-    Payroll::setDeductions($db, $hr, '2026-02', [$accountant => ['has_pf' => 0, 'has_esi' => 0], 9999 => ['has_pf' => 0, 'has_esi' => 0]]);
+    Payroll::saveTable($db, $hr, '2026-02', [$accountant => ['has_pf' => 0, 'has_esi' => 0], 9999 => ['has_pf' => 0, 'has_esi' => 0]]);
     $check('unticked PF and ESIC are not deducted', [0, 0, 0, 0, 1], [$slipIn($accountant)['pf'], $slipIn($accountant)['esi'],
         $slipIn($accountant)['employer_pf'], $slipIn($accountant)['employer_esi'], Employees::get($db, $nurse)['has_pf']]);
-    Payroll::setDeductions($db, $hr, '2026-02', [$accountant => ['has_pf' => 1, 'has_esi' => 1]]);
+    Payroll::saveTable($db, $hr, '2026-02', [$accountant => ['has_pf' => 1, 'has_esi' => 1]]);
     $check('ticked PF and ESIC are deducted again', [true, true], [$slipIn($accountant)['pf'] > 0, $slipIn($accountant)['esi'] > 0]);
 
     // Salary sheet of a month
@@ -402,15 +407,15 @@ use MedCare\ValidationError;
 
     // Leave balances from Excel
     $balances = static fn (string ...$rows): string => $csv('leave.csv', ['Employee ID,Name,Leave balance', ...$rows]);
-    $check('leave balances of known employees', [1, 15, '2026-05'], [Leaves::importBalances($db, $hr, $balances('t1,Off,7.5', 'T2,Off,'), '2026-05'),
-        ...array_values($db->row("SELECT leave_opening, leave_opening_month FROM employees WHERE code = 'T1'"))]);
+    $entered = static fn (): int => $db->value("SELECT leave_balance FROM month_numbers WHERE employee_id = ? AND month = '2026-05'", [$remote]);
+    $check('leave balances of known employees', [1, 15],
+        [LeaveRegister::importBalances($db, $hr, $balances('t1,Off,7.5', 'T2,Off,'), '2026-05'), $entered()]);
     // T1 joined in February, so leave is added from August on.
     $check('later leave is added to an imported balance', [15, 15, 18],
-        array_values(array_slice(Leaves::balances($db, Employees::get($db, $remote), '2026-08'), 1)));
+        array_values(array_slice(Leaves::balances($db, Employees::get($db, $remote), '2026-08'), -3)));
     foreach (['Nobody,X,2', 'T1,Off,2.3', 'T2,Off,1'] as $row) {
         $check("a wrong list of leave balances changes nothing: $row", [ValidationError::class, 15], [$error(static fn ()
-            => Leaves::importBalances($db, $hr, $balances('T1,Off,1', $row, 'T2,Off,1', 'T2,Off,1'), '2026-05')),
-            $db->value("SELECT leave_opening FROM employees WHERE code = 'T1'")]);
+            => LeaveRegister::importBalances($db, $hr, $balances('T1,Off,1', $row, 'T2,Off,1', 'T2,Off,1'), '2026-05')), $entered()]);
     }
 
     // Only one admin may be left, and secrets stay out of the audit log.

@@ -1,6 +1,6 @@
 <?php
 /** Sums of a month as tiles. $total */
-$tiles = ['Days worked' => days($total['worked']), 'Paid leave' => days($total['leave']), 'Days off and holidays' => days($total['off'] + $total['holidays']),
+$tiles = ['Days worked' => days($total['worked']), 'Paid leave' => days($total['leave']), 'Days off + holidays' => days($total['off']) . ' + ' . days($total['holidays']),
     'Absent' => days($total['absent']), 'Late' => $total['lates'], 'Paid days' => days($total['paid'])];
 ?>
 <div class="row g-2 mb-3">
