@@ -1,4 +1,5 @@
 <?php
+use MedCare\Branches;
 use MedCare\Services\ImportPlan;
 
 $tiles = ['New medicines' => $plan->count('Create'), 'Rows with updates' => $plan->count('Update'),
@@ -7,7 +8,7 @@ $tabs = ['' => ['Valid rows', count($plan->rows)], 'check' => ['Please check', c
     'errors' => ['Skipped rows', count($plan->errors)]];
 $withGstAdded = array_filter([$basis['sale'] ? 'selling price' : '', $basis['purchase'] ? 'purchase price' : '']);
 ?>
-<div class="page-head"><h1>Import preview</h1><span class="text-secondary"><?= e($file_name) ?></span></div>
+<div class="page-head"><h1>Import preview · <?= e(Branches::label()) ?></h1><span class="text-secondary"><?= e($file_name) ?></span></div>
 <div class="row g-3 mb-3">
   <?php foreach ($tiles as $label => $count): ?>
   <div class="col-6 col-md-3"><div class="tile"><div class="label"><?= e($label) ?></div><div class="value"><?= $count ?></div></div></div>
@@ -49,9 +50,11 @@ $withGstAdded = array_filter([$basis['sale'] ? 'selling price' : '', $basis['pur
   <?= csrf() ?>
   <input type="hidden" name="digest" value="<?= e($plan->digest()) ?>">
   <h2>Confirm import</h2>
+  <div class="alert alert-warning">This stock goes to <strong><?= e(Branches::label()) ?></strong>. If the medicine is in another branch,
+    press Cancel import and upload the file again.</div>
   <p><?= count($plan->rows) ?> valid rows will be imported. If anything fails, nothing is changed.</p>
   <?= pin_fields() ?>
-  <button class="btn btn-primary mt-3">Import <?= count($plan->rows) ?> rows</button>
+  <button class="btn btn-primary mt-3">Import <?= count($plan->rows) ?> rows into <?= e(Branches::label()) ?></button>
 </form>
 <?php endif ?>
 <form method="post" action="<?= url("/import/$token/cancel") ?>" class="d-flex gap-2 flex-wrap">

@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace MedCare\Routes;
 
 use MedCare\AppError;
+use MedCare\Branches;
 use MedCare\Db;
 use MedCare\NotFoundError;
 use MedCare\Page;
@@ -77,9 +78,17 @@ final class Import
     public static function upload(Db $db): Response
     {
         if (Request::method() === 'POST') {
-            self::removeOld();
+            $opened = Branches::current();
             $token = bin2hex(random_bytes(16));
             try {
+                $branch = Request::form('branch');
+                if (!Branches::exists($branch)) {
+                    throw new ValidationError('Please choose the branch that this medicine stock belongs to.');
+                }
+                // Only admins get here, and they can work in every branch. The file waits in the folder of the
+                // chosen branch, and the next steps open there.
+                Branches::setCurrent($branch);
+                self::removeOld();
                 $upload = Upload::receive('file', self::MAX_MEGABYTES);
                 if (!in_array($upload->type(), Sheet::FILE_TYPES, true)) {
                     throw new ValidationError('Only .xlsx, .xls and .csv files can be imported.');
@@ -91,6 +100,7 @@ final class Import
                 return Web::redirect("/import/$token/mapping");
             } catch (AppError $error) {
                 self::remove($token);
+                Branches::setCurrent($opened);
                 Web::flashErrors($error);
             }
         }
@@ -144,7 +154,7 @@ final class Import
                     Request::form('digest'), $details['file_name'], Request::form('admin_pin'),
                     Request::form('reason'));
                 self::remove($token);
-                Web::flash("Import finished: {$plan->count('Create')} new medicines, "
+                Web::flash('Import into ' . Branches::label() . " finished: {$plan->count('Create')} new medicines, "
                     . "{$plan->count('Update')} rows with updates, {$plan->count('No change')} unchanged, "
                     . count($plan->errors) . ' rows skipped.');
                 return Web::redirect('/medicines');
