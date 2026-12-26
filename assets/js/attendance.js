@@ -25,3 +25,16 @@ document.querySelectorAll("[data-only]").forEach((input) => {
   status.addEventListener("change", update);
   update();
 });
+
+// A box such as "PF for all" ticks or unticks the boxes of everybody in the same form.
+for (const all of document.querySelectorAll("[data-tick-all]")) {
+  const boxes = [...all.form.elements].filter((box) => box.name === all.dataset.tickAll);
+  const show = () => {
+    const ticked = boxes.filter((box) => box.checked).length;
+    all.checked = ticked === boxes.length;
+    all.indeterminate = ticked > 0 && ticked < boxes.length;
+  };
+  all.addEventListener("change", () => boxes.forEach((box) => { box.checked = all.checked; }));
+  boxes.forEach((box) => box.addEventListener("change", show));
+  show();
+}

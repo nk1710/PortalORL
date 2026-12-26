@@ -335,6 +335,14 @@ use MedCare\ValidationError;
     };
     $check('no PF and ESIC before their first month', [0, true], [$deducted('2026-03'), $deducted('2026-02') > 0]);
 
+    // PF and ESIC ticks of the salary table
+    $slipIn = static fn (int $id): array => array_column(Payroll::slips($db, '2026-02'), null, 'employee_id')[$id];
+    Payroll::setDeductions($db, $hr, '2026-02', [$accountant => ['has_pf' => 0, 'has_esi' => 0], 9999 => ['has_pf' => 0, 'has_esi' => 0]]);
+    $check('unticked PF and ESIC are not deducted', [0, 0, 0, 0, 1], [$slipIn($accountant)['pf'], $slipIn($accountant)['esi'],
+        $slipIn($accountant)['employer_pf'], $slipIn($accountant)['employer_esi'], Employees::get($db, $nurse)['has_pf']]);
+    Payroll::setDeductions($db, $hr, '2026-02', [$accountant => ['has_pf' => 1, 'has_esi' => 1]]);
+    $check('ticked PF and ESIC are deducted again', [true, true], [$slipIn($accountant)['pf'] > 0, $slipIn($accountant)['esi'] > 0]);
+
     // Salary sheet of a month
     $salary = static fn (string ...$rows): string => $csv('salary.csv', ['ORL Hospital', 'Salary of April 2026',
         'SR. NO.,EMPLOYEE NAME,SALARY/MONTH,Baisc,PAYABLE DAYS,DEDUCTION,JUSTIFICATION,FINAL SALARY', ...$rows]);
