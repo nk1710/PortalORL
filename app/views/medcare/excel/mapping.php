@@ -1,9 +1,10 @@
 <?php
+use MedCare\Branches;
 use MedCare\Services\ImportRows;
 
 $boxes = ['sale' => 'Selling price in the file is without GST', 'purchase' => 'Purchase price in the file is without GST'];
 ?>
-<div class="page-head"><h1>Map columns</h1></div>
+<div class="page-head"><h1>Map columns · <?= e(Branches::label()) ?></h1></div>
 <form method="post" class="panel">
   <?= csrf() ?>
   <p>Choose which column of <strong><?= e($file_name) ?></strong> holds each value. <?= count($sheet->rows) ?> data rows found.

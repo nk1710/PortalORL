@@ -1,4 +1,5 @@
 <?php
+use MedCare\Branches;
 use MedCare\Services\ImportRows;
 
 $others = array_map(ImportRows::label(...), array_diff(array_keys(ImportRows::FIELDS), [ImportRows::REQUIRED]));
@@ -8,6 +9,12 @@ $others = array_map(ImportRows::label(...), array_diff(array_keys(ImportRows::FI
   <?= csrf() ?>
   <label class="form-label required" for="file">Excel or CSV file (.xlsx, .xls or .csv, up to <?= $max_megabytes ?> MB)</label>
   <input class="form-control mb-3" id="file" name="file" type="file" accept=".xlsx,.xls,.csv" required>
+  <label class="form-label required" for="branch">Which branch is this medicine in?</label>
+  <select class="form-select" id="branch" name="branch" required>
+    <option value="">Choose the branch</option>
+    <?php foreach (Branches::ALL as $slug => $label): ?><option value="<?= e($slug) ?>"><?= e($label) ?></option><?php endforeach ?>
+  </select>
+  <p class="form-text mb-3">The stock is added only to this branch. Use a separate file for each branch.</p>
   <button class="btn btn-primary">Upload and map columns</button>
 </form>
 <div class="panel">
