@@ -44,7 +44,7 @@ final class MyPages
         $days = Days::between($db, Month::first($month), Month::last($month), $id)[$id] ?? [];
         return Web::page('my/home', 'Home', [
             'employee' => Employees::get($db, $id), 'week' => $week, 'month' => $month,
-            'total' => Days::totals($days, Settings::all($db)),
+            'total' => Days::monthTotals($db, $month, [$id => $days], Settings::all($db))[$id],
             'balance' => Leaves::balance($db, Web::user()),
             'holidays' => array_slice(Holidays::between($db, $today, Clock::addDays($today, 120), Web::user()['branch']), 0, 4),
             'open' => count(Leaves::all($db, $id, 'PENDING')) + count(Corrections::all($db, $id, 'PENDING')),
@@ -56,7 +56,8 @@ final class MyPages
         $month = Month::from(Request::query('month'));
         $days = Days::between($db, Month::first($month), Month::last($month), self::id())[self::id()] ?? [];
         return Web::page('my/attendance', 'My attendance', [
-            'month' => $month, 'days' => $days, 'total' => Days::totals($days, Settings::all($db)),
+            'month' => $month, 'days' => $days,
+            'total' => Days::monthTotals($db, $month, [self::id() => $days], Settings::all($db))[self::id()],
             'isFinal' => (Payroll::month($db, $month)['status'] ?? '') === 'FINAL',
         ]);
     }

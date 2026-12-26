@@ -18,7 +18,27 @@ final class Upload
 
     public static function receive(string $field, int $maxMegabytes): self
     {
+        return self::check($_FILES[$field] ?? [], $maxMegabytes);
+    }
+
+    /**
+     * All files of a field such as "files[]".
+     *
+     * @return list<self>
+     */
+    public static function receiveAll(string $field, int $maxMegabytes): array
+    {
         $sent = $_FILES[$field] ?? [];
+        $uploads = [];
+        foreach (is_array($sent['error'] ?? null) ? array_keys($sent['error']) : [] as $index) {
+            $uploads[] = self::check(['error' => $sent['error'][$index], 'size' => $sent['size'][$index],
+                'name' => $sent['name'][$index], 'tmp_name' => $sent['tmp_name'][$index]], $maxMegabytes);
+        }
+        return $uploads ?: throw new ValidationError('Please choose a file.');
+    }
+
+    private static function check(array $sent, int $maxMegabytes): self
+    {
         $code = $sent['error'] ?? UPLOAD_ERR_NO_FILE;
         if ($code === UPLOAD_ERR_NO_FILE || !is_int($code)) {
             throw new ValidationError('Please choose a file.');

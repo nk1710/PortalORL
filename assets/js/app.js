@@ -18,10 +18,14 @@ document.addEventListener("submit", (event) => {
 
 // The firewall of the hosting refuses uploads with a name such as "Oct'26.xlsx", so the file is sent with a plain name.
 document.addEventListener("formdata", (event) => {
-  [...event.formData].forEach(([field, value]) => {
-    if (value instanceof File && value.name) {
-      event.formData.set(field, value, value.name.replace(/[^A-Za-z0-9 ._()-]/g, "-"));
-    }
+  const files = new Map();
+  for (const [field, value] of event.formData) {
+    if (value instanceof File && value.name) files.set(field, [...(files.get(field) || []), value]);
+  }
+  // A field can have several files, so all of them are taken out before they are added again.
+  files.forEach((list, field) => {
+    event.formData.delete(field);
+    list.forEach((file) => event.formData.append(field, file, file.name.replace(/[^A-Za-z0-9 ._()-]/g, "-")));
   });
 });
 

@@ -222,7 +222,7 @@ final class Days
             return $result;
         }
         $result['is_off'] = array_key_exists($day, $facts['roster']) ? $facts['roster'][$day] === null
-            : (int) (new \DateTimeImmutable($day))->format('w') === $employee['week_off'];
+            : $employee['weekly_offs'] > 0 && (int) (new \DateTimeImmutable($day))->format('w') === $employee['week_off'];
         $result['shift'] = $shifts[$facts['roster'][$day] ?? $employee['shift_id'] ?? 0] ?? null;
         $correction = $result['correction'];
         $fixedStatus = $correction && $correction['status'] !== 'TIMES' ? $correction['status'] : '';
@@ -327,23 +327,30 @@ final class Days
     }
 
     /**
-     * Weekly day off. Without a fixed day, the first absence of a week counts as the day off.
-     * Somebody who was absent on all other days of the week does not get the day off paid.
+     * Weekly days off. Those without a fixed day are the first absences of a week.
+     * Somebody who was absent on all other days of the week does not get a day off paid.
      */
     private static function daysOff(array $employee, array $week): array
     {
-        $came = $hasDayOff = false;
+        $came = false;
+        $open = $employee['weekly_offs'];
         $absent = [];
         foreach ($week as $day => $result) {
             $came = $came || $result['worked'] || $result['leave'] || in_array($result['status'], ['MP', 'IN'], true);
-            $hasDayOff = $hasDayOff || $result['is_off'] || $result['status'] === 'WO';
+            $open -= $result['is_off'] || $result['status'] === 'WO' ? 1 : 0;
             if ($result['status'] === 'A' && !$result['correction']) {
                 $absent[] = $day;
             }
         }
-        if ($absent && $came && !$hasDayOff && $employee['week_off'] === self::ANY_WEEK_DAY) {
-            $week[$absent[0]] = ['status' => 'WO', 'paid' => 2] + $week[$absent[0]];
-        } elseif ($absent && !$came) {
+        // The fixed day is one of the days off, even when its week starts or ends outside the employment.
+        if ($employee['week_off'] !== self::ANY_WEEK_DAY) {
+            $open = min($open, $employee['weekly_offs'] - 1);
+        }
+        if ($came) {
+            foreach (array_slice($absent, 0, max(0, $open)) as $day) {
+                $week[$day] = ['status' => 'WO', 'paid' => 2] + $week[$day];
+            }
+        } elseif ($absent) {
             foreach ($week as $day => $result) {
                 if ($result['status'] === 'WO' && !$result['correction']) {
                     $week[$day] = ['status' => 'A', 'paid' => 0] + $result;
@@ -373,5 +380,43 @@ final class Days
             $total['paid'] -= $total['late_cut'];
         }
         return $total;
+    }
+
+    /**
+     * Adds up a month of many employees, with the days off and the leave that an admin has entered as numbers.
+     *
+     * With a number of days off, the paid days are the sum of worked days, days off, holidays and leave, but not more
+     * than the days of the month. That is how the salary sheet of the hospital counts.
+     *
+     * @param array<int, array<string, array>> $days result of between() for the whole month
+     * @return array<int, array> employee id => totals; "counted_off" are the days off without the entered number
+     */
+    public static function monthTotals(Db $db, string $month, array $days, array $settings): array
+    {
+        $numbers = MonthNumbers::ofMonth($db, $month);
+        $totals = [];
+        foreach ($days as $id => $own) {
+            $total = self::totals($own, $settings);
+            $off = $numbers[$id]['days_off'] ?? null;
+            $leave = $numbers[$id]['undated_leave'] ?? 0;
+            $total += ['counted_off' => $total['off'], 'entered_off' => $off];
+            if ($off !== null || $leave) {
+                $before = $total['paid'] + $total['late_cut'];
+                $limit = 2 * count(array_filter($own, static fn (array $day): bool => $day['status'] !== ''));
+                $sum = $leave + ($off === null ? $before : $total['worked'] + $off + $total['holidays'] + $total['leave']);
+                $paid = min($sum, $limit);
+                if ($off !== null) {
+                    $total['off'] = $off;
+                    // Work on a day off replaces an absence first. Only the rest is extra.
+                    $total['extra_halves'] = min($total['extra_halves'], $sum - $paid);
+                }
+                $total['leave'] += $leave;
+                $total['absent'] = max(0, $total['absent'] + $before - $paid);
+                $total['late_cut'] = min($total['late_cut'], $paid);
+                $total['paid'] = $paid - $total['late_cut'];
+            }
+            $totals[$id] = $total;
+        }
+        return $totals;
     }
 }

@@ -1,9 +1,12 @@
 "use strict";
 
-// The list of usual shifts shows only those of the chosen department.
+// The list of usual shifts shows only those of the chosen department, and a new department needs a name.
 document.querySelectorAll("select[data-department]").forEach((department) => {
   const shift = document.getElementById("shift_id");
+  const name = document.getElementById("new_department");
   const update = () => {
+    name.required = department.value === "new";
+    name.hidden = !name.required;
     shift.querySelectorAll("option[data-department]").forEach((option) => {
       const fits = option.dataset.department === department.value;
       option.hidden = option.disabled = !fits;
@@ -12,6 +15,16 @@ document.querySelectorAll("select[data-department]").forEach((department) => {
   };
   department.addEventListener("change", update);
   update();
+});
+
+// What is left of the leave follows while somebody types. An empty field counts as its grey number.
+document.querySelectorAll("tr[data-leave]").forEach((row) => {
+  const [has, taken] = row.querySelectorAll("input");
+  const number = (input) => parseFloat((input.value.trim() || input.placeholder).replace(",", "."));
+  row.addEventListener("input", () => {
+    const left = number(has) - number(taken);
+    row.querySelector("[data-left]").textContent = Number.isFinite(left) ? String(left) : "–";
+  });
 });
 
 // The times are needed only when the times are corrected.

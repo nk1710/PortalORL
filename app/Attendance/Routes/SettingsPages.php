@@ -77,8 +77,8 @@ final class SettingsPages
 
     public static function shifts(Db $db): Response
     {
-        return Web::page('admin/shifts', 'Departments and shifts',
-            ['departments' => Shifts::departments($db), 'shifts' => Shifts::all($db)]);
+        return Web::page('admin/shifts', 'Departments and shifts', ['departments' => Shifts::departments($db),
+            'list' => Shifts::departmentList($db), 'shifts' => Shifts::all($db)]);
     }
 
     private static function readShift(FormReader $form): array
@@ -90,14 +90,28 @@ final class SettingsPages
         return $values;
     }
 
+    private static function departmentName(): string
+    {
+        $form = new FormReader();
+        $name = $form->text('name', 'Department', true, Shifts::DEPARTMENT_LENGTH);
+        $form->check();
+        return $name;
+    }
+
     public static function addDepartment(Db $db): Response
     {
         return Web::run(static function () use ($db): void {
-            $form = new FormReader();
-            $name = $form->text('name', 'Department', true, 50);
-            $form->check();
-            Shifts::addDepartment($db, Web::actor(), $name);
-        }, 'The department was added. Now add its shifts.', '/admin/shifts');
+            Shifts::addDepartment($db, Web::actor(), self::departmentName());
+        }, 'The department was added. If it works in shifts, add them below.', '/admin/shifts');
+    }
+
+    public static function editDepartment(Db $db, int $id): Response
+    {
+        if (Request::form('action') === 'delete') {
+            return Web::run(static fn () => Shifts::deleteDepartment($db, Web::actor(), $id), 'The department was deleted.', '/admin/shifts');
+        }
+        return Web::run(static fn () => Shifts::renameDepartment($db, Web::actor(), $id, self::departmentName()),
+            'The department was renamed.', '/admin/shifts');
     }
 
     public static function addShift(Db $db): Response

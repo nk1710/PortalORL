@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace Attendance\Services;
 
 use MedCare\Actor;
+use MedCare\Clock;
 use MedCare\Db;
 use MedCare\NotFoundError;
 use MedCare\Services\Audit;
@@ -12,6 +13,8 @@ use MedCare\ValidationError;
 /** Departments, their shifts, and the plan of who works when. */
 final class Shifts
 {
+    public const DEPARTMENT_LENGTH = 50;
+
     /** @return array<int, string> id => name */
     public static function departments(Db $db): array
     {
@@ -50,6 +53,50 @@ final class Shifts
             $id = $db->insert('departments', ['name' => $name]);
             Audit::record($db, $actor, 'CREATE', 'department', $id, new: ['name' => $name]);
             return $id;
+        });
+    }
+
+    /** The id of the department with this name. A new one is added when there is none. */
+    public static function departmentId(Db $db, Actor $actor, string $name): int
+    {
+        return $db->value('SELECT id FROM departments WHERE name = ?', [$name]) ?? self::addDepartment($db, $actor, $name);
+    }
+
+    /** @return list<array> departments with the number of their employees and shifts, sorted by name */
+    public static function departmentList(Db $db): array
+    {
+        return $db->all('SELECT d.id, d.name, (SELECT COUNT(*) FROM employees e WHERE e.department_id = d.id '
+            . 'AND (e.left_on IS NULL OR e.left_on >= ?)) AS working, (SELECT COUNT(*) FROM employees e '
+            . 'WHERE e.department_id = d.id) AS employees, (SELECT COUNT(*) FROM shifts s WHERE s.department_id = d.id) AS shifts '
+            . 'FROM departments d ORDER BY d.name', [Clock::today()]);
+    }
+
+    public static function renameDepartment(Db $db, Actor $actor, int $id, string $name): void
+    {
+        $db->transaction(static function () use ($db, $actor, $id, $name): void {
+            $old = $db->value('SELECT name FROM departments WHERE id = ?', [$id]) ?? throw new NotFoundError('Department not found.');
+            if ($db->row('SELECT 1 FROM departments WHERE name = ? AND id <> ?', [$name, $id])) {
+                throw new ValidationError("The department '$name' exists already.");
+            }
+            $db->update('departments', $id, ['name' => $name]);
+            Audit::record($db, $actor, 'UPDATE', 'department', $id, ['name' => $old], ['name' => $name]);
+        });
+    }
+
+    /** Removes a department that nobody has ever worked in, together with its shifts. */
+    public static function deleteDepartment(Db $db, Actor $actor, int $id): void
+    {
+        $db->transaction(static function () use ($db, $actor, $id): void {
+            $name = $db->value('SELECT name FROM departments WHERE id = ?', [$id]) ?? throw new NotFoundError('Department not found.');
+            if ($db->row('SELECT 1 FROM employees WHERE department_id = ?', [$id])) {
+                throw new ValidationError("There are employees in '$name'. Please move them to another department first.");
+            }
+            if ($db->row('SELECT 1 FROM roster WHERE shift_id IN (SELECT id FROM shifts WHERE department_id = ?)', [$id])) {
+                throw new ValidationError("The shifts of '$name' are used in the roster, so it has to stay.");
+            }
+            $db->run('DELETE FROM shifts WHERE department_id = ?', [$id]);
+            $db->run('DELETE FROM departments WHERE id = ?', [$id]);
+            Audit::record($db, $actor, 'DELETE', 'department', $id, ['name' => $name]);
         });
     }
 

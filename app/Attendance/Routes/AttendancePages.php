@@ -101,14 +101,15 @@ final class AttendancePages
         [$employees, $days] = self::loadMonth($db, $month, $branch, $department);
         return Web::page('admin/month', 'Attendance', ['month' => $month, 'branch' => $branch, 'department' => $department,
             'departments' => Shifts::departments($db), 'employees' => $employees, 'days' => $days,
-            'settings' => Settings::all($db)]);
+            'totals' => Days::monthTotals($db, $month, $days, Settings::all($db))]);
     }
 
     public static function export(Db $db): Response
     {
         [$month, $branch, $department] = self::filters();
         [$employees, $days] = self::loadMonth($db, $month, $branch, $department);
-        return self::excel(Files::attendance($month, $employees, $days, Settings::all($db)), "attendance-$month");
+        return self::excel(Files::attendance($month, $employees, $days, Days::monthTotals($db, $month, $days, Settings::all($db))),
+            "attendance-$month");
     }
 
     public static function excel(string $file, string $name): Response
@@ -129,7 +130,7 @@ final class AttendancePages
         }
         return Web::page('admin/employee_month', 'Attendance', ['employee' => Employees::get($db, $id), 'month' => $month,
             'days' => $days, 'day' => isset($days[$day]) ? $day : '', 'punches' => $punches,
-            'total' => Days::totals($days, Settings::all($db)),
+            'total' => Days::monthTotals($db, $month, [$id => $days], Settings::all($db))[$id],
             'isFinal' => (Payroll::month($db, $month)['status'] ?? '') === 'FINAL']);
     }
 

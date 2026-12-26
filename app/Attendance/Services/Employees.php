@@ -22,13 +22,18 @@ final class Employees
 {
     public const WEEK_OFF = [7 => 'Any one day of the week', 0 => 'Sunday', 1 => 'Monday', 2 => 'Tuesday',
         3 => 'Wednesday', 4 => 'Thursday', 5 => 'Friday', 6 => 'Saturday'];
+    public const GENDERS = ['' => 'Not entered', 'Female' => 'Female', 'Male' => 'Male', 'Other' => 'Other'];
     /** Values of a new employee */
     public const BLANK = ['code' => '', 'device_code' => '', 'name' => '', 'branch' => '', 'department_id' => 0,
-        'designation' => '', 'shift_id' => null, 'week_off' => Days::ANY_WEEK_DAY, 'joined_on' => '', 'left_on' => null,
-        'phone' => '', 'has_pf' => 1, 'has_esi' => 1, 'uan' => '', 'esi_no' => '', 'bank_account' => '',
-        'bank_ifsc' => '', 'leave_opening' => null, 'leave_opening_month' => null, 'login_active' => 1];
-    /** Only shown to admins and to the employee; the audit log keeps the last digits. */
-    private const SECRET = ['bank_account'];
+        'designation' => '', 'shift_id' => null, 'week_off' => Days::ANY_WEEK_DAY, 'weekly_offs' => 1, 'joined_on' => '',
+        'left_on' => null, 'payroll_status' => '', 'gender' => '', 'born_on' => null, 'father_name' => '',
+        'spouse_name' => '', 'phone' => '', 'email' => '', 'permanent_address' => '', 'permanent_pin' => '',
+        'current_address' => '', 'current_pin' => '', 'pan' => '', 'aadhaar' => '', 'has_pf' => 1, 'has_esi' => 1,
+        'uan' => '', 'esi_no' => '', 'bank_name' => '', 'bank_account' => '', 'bank_ifsc' => '', 'assets' => '',
+        'remarks' => '', 'login_active' => 1];
+    public const CODE_PATTERN = '~^[A-Za-z0-9/_-]{1,20}$~D';
+    /** Only shown to admins; the audit log keeps the last digits. */
+    private const SECRET = ['bank_account', 'pan', 'aadhaar'];
     /** Columns of the staff list in Excel: key => [heading, other accepted headings]. */
     public const COLUMNS = [
         'code' => ['Employee ID', 'empid', 'empcode', 'employeecode'],
@@ -83,6 +88,26 @@ final class Employees
         return ["$sql ORDER BY e.name COLLATE NOCASE, e.id", $params];
     }
 
+    /** A name for comparing, without "Mr" or "Ms". "Dr" stays, because it can tell two people apart. */
+    public static function nameKey(string $name): string
+    {
+        $short = (string) preg_replace('/^\s*(mrs?|ms|miss|smt|shri)(\.\s*|\s+)/iu', '', $name);
+        return Sheet::simplify($short) ?: mb_strtolower(Validation::squash($short));
+    }
+
+    /** "Tuesday", or how many days of a week are off when it is not one fixed day. */
+    public static function weekOffLabel(array $employee): string
+    {
+        $count = $employee['weekly_offs'];
+        $isAny = $employee['week_off'] === Days::ANY_WEEK_DAY;
+        return match (true) {
+            $count === 0 => 'No weekly day off',
+            $count === 1 => self::WEEK_OFF[$employee['week_off']],
+            $isAny => "Any $count days of the week",
+            default => self::WEEK_OFF[$employee['week_off']] . ' and ' . ($count - 1) . ' more day(s) of the week',
+        };
+    }
+
     /** The next free number behind the usual letters, such as ORL014. */
     public static function nextCode(Db $db): string
     {
@@ -96,10 +121,20 @@ final class Employees
         return $prefix . sprintf('%03d', $highest + 1);
     }
 
+    /**
+     * Name of another working employee with the same PAN or Aadhaar number.
+     * Somebody who left and came back can have an old entry with the same numbers.
+     */
+    public static function ownerOf(Db $db, string $key, string $value, ?int $id): ?string
+    {
+        return $db->value('SELECT name FROM employees WHERE ' . ($key === 'pan' ? 'pan' : 'aadhaar') . ' = ? AND id <> ? '
+            . 'AND (left_on IS NULL OR left_on >= ?)', [$value, $id ?? 0, Clock::today()]);
+    }
+
     private static function check(Db $db, ?int $id, array $values): void
     {
         $errors = [];
-        if (!preg_match('~^[A-Za-z0-9/_-]{1,20}$~D', $values['code'])) {
+        if (!preg_match(self::CODE_PATTERN, $values['code'])) {
             $errors[] = 'The employee ID can have letters, digits, "-", "_" and "/", and at most 20 characters.';
         }
         if ($db->row('SELECT 1 FROM employees WHERE code = ? AND id <> ?', [$values['code'], $id ?? 0])) {
@@ -121,20 +156,31 @@ final class Employees
         if ($values['left_on'] !== null && $values['left_on'] < $values['joined_on']) {
             $errors[] = 'The last working day is before the joining date.';
         }
+        foreach (['pan' => 'PAN', 'aadhaar' => 'Aadhaar number'] as $key => $label) {
+            $other = $values[$key] === '' ? null : self::ownerOf($db, $key, $values[$key], $id);
+            if ($other !== null) {
+                $errors[] = "The $label belongs to $other already.";
+            }
+        }
         if ($errors) {
             throw new ValidationError($errors);
         }
     }
 
-    /** @param int|null $basic null takes the usual share of the gross salary */
-    public static function create(Db $db, Actor $actor, array $values, int $gross, ?int $basic): int
+    /**
+     * @param int|null $gross null when the salary is entered later
+     * @param int|null $basic null takes the usual share of the gross salary
+     */
+    public static function create(Db $db, Actor $actor, array $values, ?int $gross, ?int $basic): int
     {
         $values = array_intersect_key($values, self::BLANK) + self::BLANK;
         return $db->transaction(static function () use ($db, $actor, $values, $gross, $basic): int {
             self::check($db, null, $values);
             $id = $db->insert('employees', $values + ['created_at' => Clock::timestamp()]);
             Audit::record($db, $actor, 'CREATE', 'employee', $values['code'], new: self::forAudit($values));
-            self::setSalary($db, $actor, $id, substr($values['joined_on'], 0, 7), $gross, $basic);
+            if ($gross !== null) {
+                self::setSalary($db, $actor, $id, substr($values['joined_on'], 0, 7), $gross, $basic);
+            }
             return $id;
         });
     }
@@ -232,8 +278,11 @@ final class Employees
                     continue;
                 }
                 try {
-                    [$values, $gross, $basic] = self::readRow($db, $cell, $text);
-                    self::create($db, $actor, $values, $gross, $basic);
+                    [$values, $gross, $basic, $leave] = self::readRow($db, $cell, $text);
+                    $id = self::create($db, $actor, $values, $gross, $basic);
+                    if ($leave !== null) {
+                        MonthNumbers::set($db, $actor, $id, Month::current(), ['leave_balance' => $leave]);
+                    }
                     $added++;
                 } catch (AppError $error) {
                     $errors[] = "Row $number ({$text['name']}): " . implode(' ', $error->errors);
@@ -248,7 +297,7 @@ final class Employees
         });
     }
 
-    /** @return array{array, int, int|null} values, gross and basic salary */
+    /** @return array{array, int, int|null, int|null} values, gross and basic salary, and the leave balance */
     private static function readRow(Db $db, array $cell, array $text): array
     {
         $errors = [];
@@ -270,7 +319,7 @@ final class Employees
             return $found === false ? throw new BadValue('is not known: ' . Validation::string($value)) : $found;
         };
         $yesNo = static fn (string $key): int => in_array(Sheet::simplify($text[$key]), ['no', 'n', '0', 'false'], true) ? 0 : 1;
-        $opening = $read('leave_balance', Leaves::parseDays(...));
+        $leave = $read('leave_balance', Leaves::parseDays(...));
         $values = [
             'code' => $text['code'] !== '' ? $text['code'] : self::nextCode($db),
             'device_code' => $text['device_code'], 'name' => $text['name'],
@@ -283,7 +332,6 @@ final class Employees
             'phone' => $read('phone', Validation::phone(...)) ?? '',
             'has_pf' => $yesNo('has_pf'), 'has_esi' => $yesNo('has_esi'), 'uan' => $text['uan'], 'esi_no' => $text['esi_no'],
             'bank_account' => $text['bank_account'], 'bank_ifsc' => strtoupper($text['bank_ifsc']),
-            'leave_opening' => $opening, 'leave_opening_month' => $opening === null ? null : Month::current(),
         ];
         $gross = $read('gross', Validation::money(...));
         $basic = $read('basic', Validation::money(...));
@@ -293,6 +341,6 @@ final class Employees
         if ($errors) {
             throw new ValidationError($errors);
         }
-        return [$values, $gross, $basic];
+        return [$values, $gross, $basic, $leave];
     }
 }

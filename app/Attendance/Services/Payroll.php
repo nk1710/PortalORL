@@ -116,7 +116,8 @@ final class Payroll
                 . 'manual_halves, sheet FROM payslips WHERE month = ?', [$month]), null, 'employee_id');
             $db->run('DELETE FROM payslips WHERE month = ?', [$month]);
             $withoutSalary = [];
-            foreach (Days::between($db, Month::first($month), Month::last($month)) as $id => $days) {
+            $days = Days::between($db, Month::first($month), Month::last($month));
+            foreach (Days::monthTotals($db, $month, $days, $settings) as $id => $total) {
                 $employee = Employees::get($db, $id);
                 // Somebody who joins during the month has the salary of that month.
                 $salary = Employees::salary($db, $id, $month);
@@ -124,7 +125,6 @@ final class Payroll
                     $withoutSalary[] = $employee['name'];
                     continue;
                 }
-                $total = Days::totals($days, $settings);
                 // An admin can set the paid days by hand; then the salary follows that number.
                 $manual = $adjustments[$id]['manual_halves'] ?? null;
                 if ($manual !== null) {
@@ -136,11 +136,9 @@ final class Payroll
                 $values += ['addition' => 0, 'addition_note' => '', 'deduction' => 0, 'deduction_note' => '',
                     'manual_halves' => null, 'sheet' => ''];
                 $values = array_replace($values, array_diff_key($adjustments[$id] ?? [], ['employee_id' => 1]));
-                // The salary sheet of the hospital replaces the days that the machine has counted.
-                $sheet = json_decode($values['sheet'], true) ?: [];
-                if ($sheet) {
-                    $total = array_intersect_key($sheet, array_flip(['worked', 'leave', 'off', 'holidays'])) + $total;
-                }
+                // The salary sheet of the hospital replaces the days that the machine has counted. Its days off and
+                // its paid leave are in the month numbers.
+                $total = array_intersect_key(json_decode($values['sheet'], true) ?: [], ['worked' => 1, 'holidays' => 1]) + $total;
                 if ($manual !== null) {
                     $total['absent'] = max(0, Month::days($month) * 2 - $total['paid']);
                 }
@@ -231,20 +229,27 @@ final class Payroll
     }
 
     /**
-     * Switches PF and ESIC on or off for employees, and calculates the month again.
-     * It is saved with the employee, so it also counts for later months.
+     * Switches PF and ESIC on or off for employees, enters their days off, and calculates the month again.
+     * PF and ESIC are saved with the employee, so they also count for later months. Days off count for this month.
      *
      * @param array<int, array{has_pf: int, has_esi: int}> $choices employee id => values
+     * @param array<int, int|null> $daysOff employee id => halves, or null to count them from the attendance
+     * @return list<string> names of employees whose paid days stay, because they were set by hand
      */
-    public static function setDeductions(Db $db, Actor $actor, string $month, array $choices): void
+    public static function saveTable(Db $db, Actor $actor, string $month, array $choices, array $daysOff = []): array
     {
-        $db->transaction(static function () use ($db, $actor, $month, $choices): void {
+        return $db->transaction(static function () use ($db, $actor, $month, $choices, $daysOff): array {
             self::requireOpen($db, Month::first($month), Month::last($month));
             $known = array_column(self::slips($db, $month), 'employee_id', 'employee_id');
             foreach (array_intersect_key($choices, $known) as $id => $values) {
                 Employees::update($db, $actor, $id, ['has_pf' => $values['has_pf'], 'has_esi' => $values['has_esi']]);
             }
-            self::calculate($db, $actor, $month);
+            $result = MonthNumbers::save($db, $actor, $month, array_map(
+                static fn (?int $halves): array => ['days_off' => $halves], array_intersect_key($daysOff, $known)));
+            if (!$result['count']) {
+                self::calculate($db, $actor, $month);
+            }
+            return $result['fixed'];
         });
     }
 
@@ -272,7 +277,7 @@ final class Payroll
             $warnings[] = "$open request(s) of this month are not decided yet.";
         }
         $changed = (string) $db->value("SELECT MAX(created_at) FROM audit_log WHERE entity IN ('punches', 'attendance', "
-            . "'leave', 'regularization', 'holiday', 'roster', 'employee', 'shift', 'settings')");
+            . "'leave', 'regularization', 'holiday', 'roster', 'employee', 'shift', 'settings', 'month')");
         if ($changed > $calculated) {
             $warnings[] = 'Attendance, employees or settings were changed after the last calculation. Please calculate again.';
         }

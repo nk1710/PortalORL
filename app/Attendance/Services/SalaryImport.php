@@ -36,7 +36,7 @@ final class SalaryImport
         'da' => ['da'],
     ];
     /** Days that are kept with the payslip. They do not change the salary: only the payable days do. */
-    private const KEPT = ['working', 'off', 'holidays', 'worked', 'leave', 'ot_now', 'ot_before', 'ot_adjusted'];
+    private const KEPT = ['holidays', 'worked', 'ot_now', 'ot_before', 'ot_adjusted'];
     private const NOTE_LENGTH = 40;
 
     /**
@@ -64,7 +64,7 @@ final class SalaryImport
             foreach ($db->all('SELECT e.id, e.code, e.name FROM employees e JOIN payslips p ON p.employee_id = e.id '
                 . 'WHERE p.month = ?', [$month]) as $employee) {
                 $byCode[mb_strtolower($employee['code'])] = $employee['id'];
-                $byName[Sheet::simplify($employee['name'])][] = $employee['id'];
+                $byName[Employees::nameKey($employee['name'])][] = $employee['id'];
             }
             $seen = $unknown = $withoutDays = $fullMonth = $errors = [];
             foreach ($sheet->rows as $number => $row) {
@@ -75,7 +75,7 @@ final class SalaryImport
                     continue; // an empty row or a total
                 }
                 $ids = $text['code'] !== '' ? array_filter([$byCode[mb_strtolower($text['code'])] ?? null])
-                    : ($byName[Sheet::simplify($text['name'])] ?? []);
+                    : ($byName[Employees::nameKey($text['name'])] ?? []);
                 if (!$ids) {
                     $unknown[] = $label;
                     continue;
@@ -146,13 +146,22 @@ final class SalaryImport
             $new['deduction_note'] = $deduction === 0 ? ''
                 : mb_substr($text['note'] === '' ? 'Deduction' : $text['note'], 0, self::NOTE_LENGTH);
         }
+        // A text, such as "Work From Home", is not a number of days.
+        $isNumber = static fn (string $key): bool => $text[$key] !== '' && !preg_match('/[a-z]/i', $text[$key]);
         $kept = [];
-        foreach (self::KEPT as $key) {
-            // A text, such as "Work From Home", is not a number of days.
-            if ($text[$key] !== '' && !preg_match('/[a-z]/i', $text[$key])) {
-                $kept[$key] = $read($key, self::COLUMNS[$key][0], Leaves::parseDays(...));
-            }
+        foreach (array_filter(self::KEPT, $isNumber) as $key) {
+            $kept[$key] = $read($key, self::COLUMNS[$key][0], Leaves::parseDays(...));
         }
+        // Days off and paid leave are numbers of the month, so the leave register shows them too.
+        $numbers = [];
+        if ($isNumber('off')) {
+            $numbers['days_off'] = $read('off', 'WO', Leaves::parseDays(...));
+        }
+        if ($isNumber('leave')) {
+            $dated = Leaves::dated($db, $id)[$month] ?? 0;
+            $numbers['undated_leave'] = max(0, $read('leave', 'PAID LEAVE', Leaves::parseDays(...)) - $dated) ?: null;
+        }
+        MonthNumbers::set($db, $actor, $id, $month, $numbers);
         if ($text['da'] !== '') {
             $kept['da'] = $read('da', 'DA', static fn (mixed $value): int => Validation::money($value, true));
         }

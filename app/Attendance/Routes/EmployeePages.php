@@ -4,10 +4,13 @@ declare(strict_types=1);
 namespace Attendance\Routes;
 
 use Attendance\Month;
+use Attendance\Personal;
 use Attendance\Services\Accounts;
 use Attendance\Services\Employees;
 use Attendance\Services\Files;
 use Attendance\Services\Leaves;
+use Attendance\Services\MasterData;
+use Attendance\Services\MonthNumbers;
 use Attendance\Services\Settings;
 use Attendance\Services\Shifts;
 use Attendance\Web;
@@ -43,32 +46,52 @@ final class EmployeePages
             static fn (array $employee): bool => $employee['password_hash'] === null);
     }
 
+    /** Choice of the department list that adds the department in the field next to it */
+    private const NEW_DEPARTMENT = 'new';
+
     private static function read(FormReader $form): array
     {
-        $opening = $form->parsed('leave_opening', 'Leave balance', Leaves::parseDays(...), false);
-        $openingMonth = $form->parsed('leave_opening_month', 'Month of the leave balance', Month::parse(...), $opening !== null);
+        $isNewDepartment = Request::form('department_id') === self::NEW_DEPARTMENT;
         $shift = $form->int('shift_id', 'Usual shift');
-        return [
+        $texts = [];
+        foreach (MasterData::LENGTHS as $key => $length) {
+            $texts[$key] = $form->text($key, MasterData::COLUMNS[$key]['label'], false, $length);
+        }
+        return $texts + [
             'code' => $form->text('code', 'Employee ID', true, 20),
             'device_code' => $form->text('device_code', 'Biometric ID', false, 30),
             'name' => $form->text('name', 'Name', true, 100),
             'branch' => $form->choice('branch', 'Branch', ['', ...array_keys(Branches::ALL)]),
-            'department_id' => $form->int('department_id', 'Department') ?? 0,
-            'designation' => $form->text('designation', 'Designation', false, 100),
+            'department_id' => $isNewDepartment ? 0 : $form->int('department_id', 'Department') ?? 0,
+            'new_department' => $isNewDepartment
+                ? $form->text('new_department', 'Name of the new department', true, Shifts::DEPARTMENT_LENGTH) : '',
             'shift_id' => $shift ?: null,
             'week_off' => $form->parsed('week_off', 'Weekly day off', Validation::int(...), true, 0, 7) ?? 7,
+            'weekly_offs' => $form->parsed('weekly_offs', 'Days off per week', Validation::int(...), true, 0, 6) ?? 1,
             'joined_on' => $form->parsed('joined_on', 'Joining date', Validation::date(...)) ?? '',
             'left_on' => $form->parsed('left_on', 'Last working day', Validation::date(...), false),
             'phone' => $form->parsed('phone', 'Mobile', Validation::phone(...), false) ?? '',
+            'gender' => $form->choice('gender', 'Gender', array_keys(Employees::GENDERS)),
+            'born_on' => $form->parsed('born_on', 'Date of birth', Personal::birthday(...), false),
+            'email' => $form->parsed('email', 'E-mail', Personal::email(...), false) ?? '',
+            'permanent_pin' => $form->parsed('permanent_pin', 'PIN of the permanent address', Personal::pin(...), false) ?? '',
+            'current_pin' => $form->parsed('current_pin', 'PIN of the current address', Personal::pin(...), false) ?? '',
+            'pan' => $form->parsed('pan', 'PAN', Personal::pan(...), false) ?? '',
+            'aadhaar' => $form->parsed('aadhaar', 'Aadhaar number', Personal::aadhaar(...), false) ?? '',
             'has_pf' => (int) Request::has('has_pf'),
             'has_esi' => (int) Request::has('has_esi'),
             'uan' => $form->text('uan', 'UAN', false, 20),
             'esi_no' => $form->text('esi_no', 'ESIC number', false, 20),
             'bank_account' => $form->text('bank_account', 'Bank account', false, 30),
             'bank_ifsc' => strtoupper($form->text('bank_ifsc', 'IFSC', false, 11)),
-            'leave_opening' => $opening,
-            'leave_opening_month' => $opening === null ? null : $openingMonth,
         ];
+    }
+
+    /** The values of the form, with the department that is added now. */
+    private static function withDepartment(Db $db, array $values): array
+    {
+        return $values['new_department'] === '' ? $values
+            : ['department_id' => Shifts::departmentId($db, Web::actor(), $values['new_department'])] + $values;
     }
 
     public static function create(Db $db): Response
@@ -79,8 +102,15 @@ final class EmployeePages
                 $values = self::read($form);
                 $gross = $form->money('gross', 'Monthly gross');
                 $basic = $form->money('basic', 'Basic', false);
+                $leave = $form->parsed('leave_balance', 'Leave balance', Leaves::parseBalance(...), false);
                 $form->check();
-                $id = Employees::create($db, Web::actor(), $values, $gross, $basic);
+                $id = $db->transaction(static function () use ($db, $values, $gross, $basic, $leave): int {
+                    $id = Employees::create($db, Web::actor(), self::withDepartment($db, $values), $gross, $basic);
+                    if ($leave !== null) {
+                        MonthNumbers::set($db, Web::actor(), $id, Month::current(), ['leave_balance' => $leave]);
+                    }
+                    return $id;
+                });
                 Shared::flash("{$values['name']} was added. Create the login below.");
                 return Web::redirect("/admin/employees/$id");
             } catch (AppError $error) {
@@ -96,7 +126,7 @@ final class EmployeePages
         if (Request::method() === 'POST') {
             foreach ($employee as $key => $value) {
                 $employee[$key] = str_starts_with($key, 'has_') ? (int) Request::has($key)
-                    : ($key === 'leave_opening' ? $value : (Request::has($key) ? Request::form($key) : $value));
+                    : (Request::has($key) ? Request::form($key) : $value);
             }
         }
         return Web::page('admin/employee', $id === null ? 'New employee' : $employee['name'], [
@@ -113,7 +143,7 @@ final class EmployeePages
                 $form = new FormReader();
                 $values = self::read($form) + ['login_active' => (int) Request::has('login_active')];
                 $form->check();
-                Employees::update($db, Web::actor(), $id, $values);
+                $db->transaction(static fn () => Employees::update($db, Web::actor(), $id, self::withDepartment($db, $values)));
                 Shared::flash('The changes were saved.');
                 return Web::redirect("/admin/employees/$id");
             } catch (AppError $error) {
@@ -166,19 +196,6 @@ final class EmployeePages
                 static fn (string $file): string => Employees::import($db, Web::actor(), $file)), '', '/admin/employees/import');
         }
         return Web::page('admin/employee_import', 'Import staff list');
-    }
-
-    /** Leave balances of employees who are already in the list. */
-    public static function importLeave(Db $db): Response
-    {
-        return Web::run(static function () use ($db): string {
-            $form = new FormReader();
-            $month = $form->parsed('month', 'Balance of the month', Month::parse(...));
-            $form->check();
-            $count = AttendancePages::withUpload(
-                static fn (string $file): int => Leaves::importBalances($db, Web::actor(), $file, $month));
-            return "The leave balance of $count employee(s) was set for " . Month::name($month) . '.';
-        }, '', '/admin/employees/import');
     }
 
     public static function sample(Db $db): Response

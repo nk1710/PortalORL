@@ -5,6 +5,8 @@ namespace Attendance\Routes;
 
 use Attendance\Month;
 use Attendance\Services\Files;
+use Attendance\Services\Leaves;
+use Attendance\Services\MonthNumbers;
 use Attendance\Services\Payroll;
 use Attendance\Services\SalaryImport;
 use Attendance\Services\Settings;
@@ -62,6 +64,7 @@ final class PayrollPages
         $state = Payroll::month($db, $month);
         return Web::page('admin/salary_month', 'Salary ' . Month::name($month), ['month' => $month, 'state' => $state,
             'employees' => array_column($db->all('SELECT id, has_pf, has_esi FROM employees'), null, 'id'),
+            'numbers' => MonthNumbers::ofMonth($db, $month), 'holidays' => Files::holidayText($db, $month, self::branch()),
             'settings' => Settings::all($db), 'branch' => self::branch(), 'slips' => Payroll::slips($db, $month, self::branch()),
             'warnings' => ($state['status'] ?? '') === 'DRAFT' ? Payroll::warnings($db, $month) : []]);
     }
@@ -76,19 +79,24 @@ final class PayrollPages
         }, 'The salary of ' . Month::name($month) . ' was calculated.', "/admin/salary/$month");
     }
 
-    /** The PF and ESIC ticks of the salary table. */
-    public static function deductions(Db $db, string $month): Response
+    /** The days off and the PF and ESIC ticks of the salary table. */
+    public static function saveTable(Db $db, string $month): Response
     {
         return Web::run(static function () use ($db, $month): void {
-            $ids = static fn (string $key): array => array_map(intval(...),
-                array_filter(is_array($_POST[$key] ?? null) ? $_POST[$key] : [], is_string(...)));
+            $ids = static fn (string $key): array => array_map(intval(...), Request::formList($key));
             [$pf, $esi] = [$ids('pf'), $ids('esi')];
             $choices = [];
             foreach ($ids('shown') as $id) {
                 $choices[$id] = ['has_pf' => (int) in_array($id, $pf, true), 'has_esi' => (int) in_array($id, $esi, true)];
             }
-            Payroll::setDeductions($db, Web::actor(), $month, $choices);
-        }, 'PF and ESIC were saved, and the salary was calculated again.', "/admin/salary/$month",
+            $names = array_column($db->all('SELECT id, name FROM employees'), 'name', 'id');
+            $daysOff = Web::numbers('off', $names, 'week off', Leaves::parseDays(...));
+            $fixed = Payroll::saveTable($db, Web::actor(), $month, $choices, array_intersect_key($daysOff, $choices));
+            if ($fixed) {
+                Shared::flash('The paid days of these employees were set by hand, so they stay: ' . implode(', ', $fixed)
+                    . '. Click the name to change them.', 'warning');
+            }
+        }, 'The changes were saved, and the salary was calculated again.', "/admin/salary/$month",
             array_filter(['branch' => self::branch()]));
     }
 

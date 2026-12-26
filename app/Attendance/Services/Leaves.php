@@ -10,7 +10,6 @@ use MedCare\Clock;
 use MedCare\Db;
 use MedCare\NotFoundError;
 use MedCare\Services\Audit;
-use MedCare\Spreadsheet\Sheet;
 use MedCare\Validation;
 use MedCare\ValidationError;
 
@@ -27,93 +26,81 @@ final class Leaves
         return $hundredths % 50 === 0 ? intdiv($hundredths, 50) : throw new BadValue('must be in half days, such as 7.5');
     }
 
+    /** Parses a leave balance into halves. It can be below zero, such as "-2". */
+    public static function parseBalance(mixed $value): int
+    {
+        $text = Validation::trim(Validation::string($value));
+        return str_starts_with($text, '-') ? -self::parseDays(substr($text, 1)) : self::parseDays($text);
+    }
+
+    /** Approved paid leave by its dates. @return array<string, int> month => halves */
+    public static function dated(Db $db, int $employeeId): array
+    {
+        return array_column($db->all("SELECT substr(d.day, 1, 7) AS month, SUM(d.halves) AS halves FROM leave_days d "
+            . "JOIN leave_requests r ON r.id = d.request_id WHERE d.employee_id = ? AND r.kind = 'PAID' "
+            . "AND r.status = 'APPROVED' GROUP BY 1", [$employeeId]), 'halves', 'month');
+    }
+
+    /** All paid leave that was taken, with and without dates. @return array<string, int> month => halves */
+    public static function taken(Db $db, int $employeeId): array
+    {
+        $taken = self::dated($db, $employeeId);
+        foreach (MonthNumbers::ofEmployee($db, $employeeId) as $month => $numbers) {
+            $taken[$month] = ($taken[$month] ?? 0) + ($numbers['undated_leave'] ?? 0);
+        }
+        return array_filter($taken);
+    }
+
+    /**
+     * The leave of every month until $until: what somebody has in it, and what was taken.
+     *
+     * Leave is added at the start of a month, the first time after the waiting period. A balance that an admin has
+     * entered for a month replaces the calculated one, and the later months continue from it.
+     *
+     * @param array<string, int> $extra month => halves that would be taken in addition
+     * @return array<string, array{has: int, taken: int}> month => halves
+     */
+    public static function months(Db $db, array $employee, string $until, array $extra = []): array
+    {
+        $settings = Settings::all($db);
+        $entered = array_filter(array_column(MonthNumbers::ofEmployee($db, $employee['id']), 'leave_balance', 'month'), is_int(...));
+        $taken = self::taken($db, $employee['id']);
+        $joined = substr($employee['joined_on'], 0, 7);
+        $eligible = Month::add($joined, $settings['leave_wait_months']);
+        $left = 0;
+        $months = [];
+        for ($month = $joined; $month <= $until; $month = Month::add($month, 1)) {
+            if ((int) substr($month, 5) === $settings['leave_year_start']) {
+                $left = min($left, $settings['leave_carry']);
+            }
+            if ($month >= $eligible) {
+                $left += $settings['leave_per_month'];
+                if ($month === $eligible && $settings['leave_backdated']) {
+                    $left += $settings['leave_per_month'] * $settings['leave_wait_months'];
+                }
+            }
+            $months[$month] = ['has' => $entered[$month] ?? $left, 'taken' => ($taken[$month] ?? 0) + ($extra[$month] ?? 0)];
+            $left = $months[$month]['has'] - $months[$month]['taken'];
+        }
+        return $months;
+    }
+
     /**
      * Balance at the end of every month until $until.
      *
-     * Leave is added at the start of a month, the first time after the waiting period.
-     *
-     * @param array<string, int> $extra month => halves that would be used in addition
+     * @param array<string, int> $extra month => halves that would be taken in addition
      * @return array<string, int> month => halves
      */
     public static function balances(Db $db, array $employee, string $until, array $extra = []): array
     {
-        $settings = Settings::all($db);
-        $used = array_column($db->all("SELECT substr(d.day, 1, 7) AS month, SUM(d.halves) AS halves FROM leave_days d "
-            . "JOIN leave_requests r ON r.id = d.request_id WHERE d.employee_id = ? AND r.kind = 'PAID' "
-            . "AND r.status = 'APPROVED' GROUP BY 1", [$employee['id']]), 'halves', 'month');
-        $joined = substr($employee['joined_on'], 0, 7);
-        $isOpened = $employee['leave_opening'] !== null;
-        $start = $isOpened ? $employee['leave_opening_month'] : $joined;
-        $eligible = Month::add($joined, $settings['leave_wait_months']);
-        $balance = $isOpened ? $employee['leave_opening'] : 0;
-        $balances = [];
-        for ($month = $start; $month <= $until; $month = Month::add($month, 1)) {
-            if ($month !== $start && (int) substr($month, 5) === $settings['leave_year_start']) {
-                $balance = min($balance, $settings['leave_carry']);
-            }
-            // The opening balance already contains the leave of its own month.
-            if ($month >= $eligible && !($isOpened && $month === $start)) {
-                $balance += $settings['leave_per_month'];
-                if ($month === $eligible && $settings['leave_backdated']) {
-                    $balance += $settings['leave_per_month'] * $settings['leave_wait_months'];
-                }
-            }
-            $balance -= ($used[$month] ?? 0) + ($extra[$month] ?? 0);
-            $balances[$month] = $balance;
-        }
-        return $balances;
+        return array_map(static fn (array $month): int => $month['has'] - $month['taken'],
+            self::months($db, $employee, $until, $extra));
     }
 
     public static function balance(Db $db, array $employee): int
     {
         $balances = self::balances($db, $employee, Month::current());
         return $balances ? end($balances) : 0;
-    }
-
-    /**
-     * Sets the balance of many employees from an Excel list with the columns Employee ID and Leave balance.
-     *
-     * The balance contains the leave added in $month, but the leave taken in it is not subtracted yet.
-     * Nothing is changed when a row has a mistake. Rows without a balance are skipped.
-     */
-    public static function importBalances(Db $db, Actor $actor, string $file, string $month): int
-    {
-        $codes = ['employeeid', 'empid', 'empcode', 'employeecode'];
-        $balances = ['leavebalance', 'balance', 'balanceindays'];
-        $sheet = Sheet::read($file, [...$codes, ...$balances]);
-        $code = Columns::find($sheet, $codes);
-        $balance = Columns::find($sheet, $balances);
-        if ($code === null || $balance === null) {
-            throw new ValidationError('The file needs the columns "Employee ID" and "Leave balance".');
-        }
-        return $db->transaction(static function () use ($db, $actor, $sheet, $code, $balance, $month): int {
-            $seen = $errors = [];
-            foreach ($sheet->rows as $number => $row) {
-                $id = Validation::squash(Validation::string($row[$code] ?? null));
-                if (Validation::string($row[$balance] ?? null) === '') {
-                    continue;
-                }
-                try {
-                    $employee = $db->row('SELECT id, joined_on FROM employees WHERE code = ?', [$id])
-                        ?? throw new BadValue("has the unknown employee ID '$id'");
-                    if (isset($seen[$employee['id']])) {
-                        throw new BadValue("has the employee ID '$id' again");
-                    }
-                    if ($month < substr($employee['joined_on'], 0, 7)) {
-                        throw new BadValue('is for a month before the joining date');
-                    }
-                    $seen[$employee['id']] = true;
-                    Employees::update($db, $actor, $employee['id'],
-                        ['leave_opening' => self::parseDays($row[$balance]), 'leave_opening_month' => $month]);
-                } catch (BadValue $error) {
-                    $errors[] = "Row $number {$error->getMessage()}.";
-                }
-            }
-            if ($errors || !$seen) {
-                throw new ValidationError([...array_slice($errors, 0, 15), 'Nothing was imported.']);
-            }
-            return count($seen);
-        });
     }
 
     /** Working days of a period: day => halves. */
@@ -140,10 +127,7 @@ final class Leaves
             return;
         }
         $first = min(array_keys($extra));
-        $lastUsed = (string) $db->value("SELECT MAX(substr(d.day, 1, 7)) FROM leave_days d JOIN leave_requests r "
-            . "ON r.id = d.request_id WHERE d.employee_id = ? AND r.kind = 'PAID' AND r.status = 'APPROVED'",
-            [$employee['id']]);
-        $until = max($lastUsed, max(array_keys($extra)));
+        $until = max([...array_keys(self::taken($db, $employee['id'])), ...array_keys($extra)]);
         $affected = static fn (array $extra): array => array_filter(self::balances($db, $employee, $until, $extra),
             static fn (string $month): bool => $month >= $first, ARRAY_FILTER_USE_KEY);
         $after = $affected($extra);

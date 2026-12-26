@@ -25,7 +25,8 @@ use MedCare\Clock;
       <td><?= e($employee['department']) ?></td><td><?= e(Branches::label($employee['branch'])) ?></td><td><?= $employee['device_code'] !== '' ? e($employee['device_code']) : '<span class="badge text-bg-warning">missing</span>' ?></td>
       <td class="text-nowrap"><?= show_date($employee['joined_on']) ?><?php if ($employee['left_on'] !== null): ?><div class="small text-danger">until <?= e(Clock::displayDate($employee['left_on'])) ?></div><?php endif ?></td>
       <td class="num"><?= money_or_dash($employee['gross']) ?></td><td><?= $employee['password_hash'] === null ? 'None' : ($employee['login_active'] ? 'Yes' : 'Blocked') ?></td>
-      <td class="text-end"><a class="btn btn-sm btn-outline-primary" href="<?= hr_url("/admin/attendance/{$employee['id']}") ?>">Attendance</a></td></tr>
+      <td class="text-end text-nowrap"><a class="btn btn-sm btn-outline-primary" href="<?= hr_url("/admin/master/{$employee['id']}") ?>">Profile</a>
+        <a class="btn btn-sm btn-outline-primary" href="<?= hr_url("/admin/attendance/{$employee['id']}") ?>">Attendance</a></td></tr>
     <?php endforeach ?>
   </table></div>
   <?= view('medcare/pager', ['page' => $page]) ?>
