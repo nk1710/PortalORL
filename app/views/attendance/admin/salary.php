@@ -18,3 +18,14 @@ $open = array_values(array_diff([Month::add(Month::current(), -1), Month::curren
   </table></div>
   <?php endif ?>
 </div>
+<form method="post" action="<?= hr_url('/admin/salary/import') ?>" enctype="multipart/form-data" class="panel mt-3">
+  <?= csrf() ?>
+  <h2>Import a salary sheet</h2>
+  <p>Sets the monthly salary, the paid days and the deduction of everybody in the sheet, and calculates the month. You can change each payslip afterwards, or import a corrected sheet again.</p>
+  <div class="row g-3 align-items-end">
+    <div class="col-md-5"><label class="form-label required" for="file">Excel file</label><input class="form-control" type="file" id="file" name="file" accept=".xlsx,.xls,.csv" required></div>
+    <?= field('month', 'Month', Month::add(Month::current(), -1), ['type' => 'month', 'required' => true, 'width' => 'col-md-4']) ?>
+    <div class="col-md-3"><button class="btn btn-primary w-100">Import salaries</button></div>
+  </div>
+  <p class="form-text mt-3 mb-0">Columns: Employee ID or Employee name, Salary/month, and if needed Basic, Payable days, Deduction and Justification. Empty cells change nothing. HRA, special allowance, PF and ESIC follow the settings.</p>
+</form>

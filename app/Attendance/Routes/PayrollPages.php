@@ -6,6 +6,7 @@ namespace Attendance\Routes;
 use Attendance\Month;
 use Attendance\Services\Files;
 use Attendance\Services\Payroll;
+use Attendance\Services\SalaryImport;
 use Attendance\Web;
 use MedCare\Branches;
 use MedCare\Db;
@@ -21,6 +22,28 @@ final class PayrollPages
     public static function index(Db $db): Response
     {
         return Web::page('admin/salary', 'Salary', ['months' => Payroll::months($db)]);
+    }
+
+    /** Takes over the salary sheet of a month. */
+    public static function import(Db $db): Response
+    {
+        $month = Request::form('month');
+        return Web::run(static function () use ($db): string {
+            $form = new FormReader();
+            $month = $form->parsed('month', 'Month', Month::parse(...));
+            $form->check();
+            $result = AttendancePages::withUpload(
+                static fn (string $file): array => SalaryImport::import($db, Web::actor(), $file, $month));
+            if ($result['unknown']) {
+                Shared::flash('Left out, because no employee has this name or ID in this month: '
+                    . implode(', ', $result['unknown']) . '. Please change them on their payslip.', 'warning');
+            }
+            if ($result['withoutDays']) {
+                Shared::flash('No payable days in the sheet, so the attendance counts: '
+                    . implode(', ', $result['withoutDays']) . '.', 'warning');
+            }
+            return "The salary of {$result['count']} employee(s) was imported for " . Month::name($month) . '.';
+        }, '', Month::isValid($month) ? "/admin/salary/$month" : '/admin/salary');
     }
 
     private static function branch(): string
