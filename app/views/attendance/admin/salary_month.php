@@ -2,7 +2,7 @@
 use Attendance\Month;
 use Attendance\Services\Files;
 use Attendance\Services\Payroll;
-use MedCare\Branches;
+use Attendance\Branches;
 use MedCare\Clock;
 $isFinal = ($state['status'] ?? '') === 'FINAL';
 $address = "/admin/salary/$month";
@@ -32,17 +32,28 @@ $sum = static fn (string $key): int => array_sum(array_column($slips, $key));
   <?php foreach (Files::LISTS as $list => $label): ?><a class="btn btn-sm btn-outline-primary" href="<?= e(hr_url("$address/export/$list", ['branch' => $branch])) ?>"><?= e($label) ?></a><?php endforeach ?>
   <a class="btn btn-sm btn-outline-primary" href="<?= e(hr_url("$address/payslips", ['branch' => $branch])) ?>">All payslips (PDF)</a>
 </div>
+<?php if (!$isFinal): ?><form method="post" action="<?= e(hr_url("$address/deductions", array_filter(['branch' => $branch]))) ?>"><?= csrf() ?>
+<div class="panel d-flex flex-wrap align-items-center gap-3">
+  <div class="flex-grow-1"><strong>PF and ESIC</strong>
+    <div class="form-text mt-0">Tick to deduct, untick to stop, then save. It also counts for later months.
+      <?php if ($month < $settings['pf_esi_from']): ?><strong>Nothing is deducted before <?= e(Month::name($settings['pf_esi_from'])) ?>; change this in the settings.</strong><?php endif ?>
+      ESIC is only deducted up to a gross of <?= money($settings['esi_limit']) ?>.</div></div>
+  <label class="form-check mb-0"><input class="form-check-input" type="checkbox" data-tick-all="pf[]"> PF for all</label>
+  <label class="form-check mb-0"><input class="form-check-input" type="checkbox" data-tick-all="esi[]"> ESIC for all</label>
+  <button class="btn btn-primary">Save PF and ESIC</button>
+</div><?php endif ?>
 <div class="panel"><div class="table-responsive"><table class="table align-middle wide-table mb-0">
   <thead><tr><th>Employee</th><th>Branch</th><th class="num">Monthly gross</th><th class="num">Paid days</th><th class="num">Net salary</th><th class="num">Basic</th><th class="num">HRA</th><th class="num">Special</th><th class="num">Extra</th><th class="num">PF</th><th class="num">ESIC</th><th class="num">PF (employer)</th><th class="num">ESIC (employer)</th><th class="num">Other deduction</th></tr></thead>
   <?php foreach ($slips as $slip): ?>
-  <tr><td><a href="<?= hr_url("/admin/payslips/{$slip['id']}") ?>"><?= e($slip['details']['name']) ?></a><div class="small text-secondary"><?= e($slip['details']['code'] . ' · ' . $slip['details']['department']) ?></div></td><td><?= e(Payroll::branchLabel($slip)) ?></td>
+  <tr><td><?php if (!$isFinal): ?><input type="hidden" name="shown[]" value="<?= $slip['employee_id'] ?>"><?php endif ?><a href="<?= hr_url("/admin/payslips/{$slip['id']}") ?>"><?= e($slip['details']['name']) ?></a><div class="small text-secondary"><?= e($slip['details']['code'] . ' · ' . $slip['details']['department']) ?></div></td><td><?= e(Payroll::branchLabel($slip)) ?></td>
     <td class="num"><?= money($slip['gross']) ?></td><td class="num"><?= days($slip['paid_halves']) ?> / <?= days($slip['total_halves']) ?></td><td class="num"><strong><?= money($slip['net']) ?></strong></td><td class="num"><?= money($slip['basic_pay']) ?></td><td class="num"><?= money($slip['hra_pay']) ?></td>
-    <td class="num"><?= money($slip['special_pay']) ?></td><td class="num"><?= money_or_dash($slip['extra_pay'] + $slip['addition']) ?></td><td class="num"><?= money_or_dash($slip['pf']) ?></td><td class="num"><?= money_or_dash($slip['esi']) ?></td>
+    <td class="num"><?= money($slip['special_pay']) ?></td><td class="num"><?= money_or_dash($slip['extra_pay'] + $slip['addition']) ?></td><td class="num text-nowrap"><?php if (!$isFinal): ?><input class="form-check-input me-1" type="checkbox" name="pf[]" value="<?= $slip['employee_id'] ?>" aria-label="PF of <?= e($slip['details']['name']) ?>"<?= checked((bool) $employees[$slip['employee_id']]['has_pf']) ?>><?php endif ?><?= money_or_dash($slip['pf']) ?></td><td class="num text-nowrap"><?php if (!$isFinal): ?><input class="form-check-input me-1" type="checkbox" name="esi[]" value="<?= $slip['employee_id'] ?>" aria-label="ESIC of <?= e($slip['details']['name']) ?>"<?= checked((bool) $employees[$slip['employee_id']]['has_esi']) ?>><?php endif ?><?= money_or_dash($slip['esi']) ?></td>
     <td class="num"><?= money_or_dash($slip['employer_pf']) ?></td><td class="num"><?= money_or_dash($slip['employer_esi']) ?></td><td class="num"><?= money_or_dash($slip['deduction']) ?></td></tr>
   <?php endforeach ?>
   <tfoot><tr><th colspan="2">Total</th><th class="num"><?= money($sum('gross')) ?></th><th></th><th class="num"><?= money($sum('net')) ?></th><th class="num"><?= money($sum('basic_pay')) ?></th><th class="num"><?= money($sum('hra_pay')) ?></th><th class="num"><?= money($sum('special_pay')) ?></th>
     <th class="num"><?= money_or_dash($sum('extra_pay') + $sum('addition')) ?></th><th class="num"><?= money_or_dash($sum('pf')) ?></th><th class="num"><?= money_or_dash($sum('esi')) ?></th><th class="num"><?= money_or_dash($sum('employer_pf')) ?></th><th class="num"><?= money_or_dash($sum('employer_esi')) ?></th><th class="num"><?= money_or_dash($sum('deduction')) ?></th></tr></tfoot>
 </table></div></div>
+<?php if (!$isFinal): ?></form><?php endif ?>
 <?php endif ?>
 <?php if ($isFinal): ?>
 <form method="post" action="<?= hr_url("$address/reopen") ?>" class="panel" data-confirm="Open this month again?"><?= csrf() ?>

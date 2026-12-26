@@ -1,5 +1,5 @@
 <?php
-use MedCare\Branches;
+use Attendance\Branches;
 use MedCare\Clock;
 ?>
 <div class="page-head"><h1>Employees</h1><div class="d-flex gap-2 flex-wrap">

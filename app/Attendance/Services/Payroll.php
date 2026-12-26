@@ -5,7 +5,7 @@ namespace Attendance\Services;
 
 use Attendance\Month;
 use MedCare\Actor;
-use MedCare\Branches;
+use Attendance\Branches;
 use MedCare\Clock;
 use MedCare\Db;
 use MedCare\NotFoundError;
@@ -230,6 +230,24 @@ final class Payroll
         });
     }
 
+    /**
+     * Switches PF and ESIC on or off for employees, and calculates the month again.
+     * It is saved with the employee, so it also counts for later months.
+     *
+     * @param array<int, array{has_pf: int, has_esi: int}> $choices employee id => values
+     */
+    public static function setDeductions(Db $db, Actor $actor, string $month, array $choices): void
+    {
+        $db->transaction(static function () use ($db, $actor, $month, $choices): void {
+            self::requireOpen($db, Month::first($month), Month::last($month));
+            $known = array_column(self::slips($db, $month), 'employee_id', 'employee_id');
+            foreach (array_intersect_key($choices, $known) as $id => $values) {
+                Employees::update($db, $actor, $id, ['has_pf' => $values['has_pf'], 'has_esi' => $values['has_esi']]);
+            }
+            self::calculate($db, $actor, $month);
+        });
+    }
+
     /** Things an admin should look at before the month is made final. */
     public static function warnings(Db $db, string $month): array
     {
@@ -310,6 +328,6 @@ final class Payroll
 
     public static function branchLabel(array $slip): string
     {
-        return Branches::ALL[$slip['details']['branch']] ?? $slip['details']['branch'];
+        return Branches::label($slip['details']['branch']);
     }
 }

@@ -7,7 +7,7 @@ use Attendance\Month;
 use MedCare\Actor;
 use MedCare\AppError;
 use MedCare\BadValue;
-use MedCare\Branches;
+use Attendance\Branches;
 use MedCare\Clock;
 use MedCare\Db;
 use MedCare\NotFoundError;
@@ -109,8 +109,8 @@ final class Employees
                 [$values['device_code'], $id ?? 0])) {
             $errors[] = "The biometric ID '{$values['device_code']}' belongs to another employee.";
         }
-        if (!Branches::exists($values['branch'])) {
-            $errors[] = 'Please choose a branch.';
+        if ($values['branch'] !== '' && !Branches::exists($values['branch'])) {
+            $errors[] = 'This branch does not exist.';
         }
         if (!isset(Shifts::departments($db)[$values['department_id']])) {
             $errors[] = 'Please choose a department.';
@@ -274,7 +274,7 @@ final class Employees
         $values = [
             'code' => $text['code'] !== '' ? $text['code'] : self::nextCode($db),
             'device_code' => $text['device_code'], 'name' => $text['name'],
-            'branch' => $text['branch'] === '' ? Branches::DEFAULT : (string) $read('branch',
+            'branch' => $text['branch'] === '' ? '' : (string) $read('branch',
                 static fn (mixed $value): string => Columns::branch(Validation::string($value))),
             'department_id' => $read('department', $list(Shifts::departments($db))) ?? 0,
             'designation' => $text['designation'],

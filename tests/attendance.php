@@ -325,6 +325,21 @@ use MedCare\ValidationError;
         $june()[0], $db->value("SELECT status FROM corrections WHERE employee_id = ? AND day = '2026-06-03'", [$remote])]);
     $check('no work from home in the future', 0, Corrections::setHomeMonth($db, $hr, $remote, Month::add(Month::current(), 1)));
 
+    // The branch is optional, and attendance has a branch without a pharmacy.
+    $branchOf = static fn (): string => Employees::get($db, $nurse)['branch'];
+    Employees::update($db, $hr, $nurse, ['branch' => '']);
+    $empty = $branchOf();
+    Employees::update($db, $hr, $nurse, ['branch' => 'jasola']);
+    $check('an employee can have no branch, or Jasola', ['', 'jasola'], [$empty, $branchOf()]);
+    $check('an unknown branch is refused', ValidationError::class,
+        $error(static fn () => Employees::update($db, $hr, $nurse, ['branch' => 'delhi'])));
+    $check('the pharmacy has no branch Jasola', false, \MedCare\Branches::exists('jasola'));
+    Employees::update($db, $hr, $nurse, ['branch' => '']);
+    $withoutBranch = array_column(Payroll::slips($db, '2026-01'), null, 'employee_id')[$nurse];
+    $withoutBranch['details']['branch'] = '';
+    $check('a payslip without a branch', false, str_contains((string) file_get_contents(Files::payslips([$withoutBranch])), 'Branch:'));
+    Employees::update($db, $hr, $nurse, ['branch' => 'palwal']);
+
     // PF and ESIC start in a month
     $deducted = static function (string $from) use ($db, $hr): int {
         Settings::save($db, $hr, ['pf_esi_from' => $from]);
@@ -334,6 +349,14 @@ use MedCare\ValidationError;
             => $slip['pf'] + $slip['esi'] + $slip['employer_pf'] + $slip['employer_esi'], $slips));
     };
     $check('no PF and ESIC before their first month', [0, true], [$deducted('2026-03'), $deducted('2026-02') > 0]);
+
+    // PF and ESIC ticks of the salary table
+    $slipIn = static fn (int $id): array => array_column(Payroll::slips($db, '2026-02'), null, 'employee_id')[$id];
+    Payroll::setDeductions($db, $hr, '2026-02', [$accountant => ['has_pf' => 0, 'has_esi' => 0], 9999 => ['has_pf' => 0, 'has_esi' => 0]]);
+    $check('unticked PF and ESIC are not deducted', [0, 0, 0, 0, 1], [$slipIn($accountant)['pf'], $slipIn($accountant)['esi'],
+        $slipIn($accountant)['employer_pf'], $slipIn($accountant)['employer_esi'], Employees::get($db, $nurse)['has_pf']]);
+    Payroll::setDeductions($db, $hr, '2026-02', [$accountant => ['has_pf' => 1, 'has_esi' => 1]]);
+    $check('ticked PF and ESIC are deducted again', [true, true], [$slipIn($accountant)['pf'] > 0, $slipIn($accountant)['esi'] > 0]);
 
     // Salary sheet of a month
     $salary = static fn (string ...$rows): string => $csv('salary.csv', ['ORL Hospital', 'Salary of April 2026',
