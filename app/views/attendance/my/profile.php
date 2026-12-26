@@ -1,6 +1,6 @@
 <?php
 use Attendance\Services\Employees;
-use MedCare\Branches;
+use Attendance\Branches;
 use MedCare\Clock;
 $rows = ['Employee ID' => $employee['code'], 'Name' => $employee['name'], 'Branch' => Branches::label($employee['branch']),
     'Department' => $employee['department'], 'Designation' => $employee['designation'], 'Joining date' => Clock::displayDate($employee['joined_on']),

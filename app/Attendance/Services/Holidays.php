@@ -5,7 +5,7 @@ namespace Attendance\Services;
 
 use MedCare\Actor;
 use MedCare\BadValue;
-use MedCare\Branches;
+use Attendance\Branches;
 use MedCare\Db;
 use MedCare\NotFoundError;
 use MedCare\Services\Audit;

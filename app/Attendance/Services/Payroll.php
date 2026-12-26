@@ -5,7 +5,7 @@ namespace Attendance\Services;
 
 use Attendance\Month;
 use MedCare\Actor;
-use MedCare\Branches;
+use Attendance\Branches;
 use MedCare\Clock;
 use MedCare\Db;
 use MedCare\NotFoundError;
@@ -328,6 +328,6 @@ final class Payroll
 
     public static function branchLabel(array $slip): string
     {
-        return Branches::ALL[$slip['details']['branch']] ?? $slip['details']['branch'];
+        return Branches::label($slip['details']['branch']);
     }
 }

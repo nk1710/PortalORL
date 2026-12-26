@@ -18,7 +18,7 @@ use Attendance\Store;
 use Attendance\Web;
 use MedCare\AppError;
 use MedCare\BadValue;
-use MedCare\Branches;
+use Attendance\Branches;
 use MedCare\Clock;
 use MedCare\Db;
 use MedCare\FormReader;

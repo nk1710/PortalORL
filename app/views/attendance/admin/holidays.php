@@ -1,4 +1,4 @@
-<?php use MedCare\Branches; ?>
+<?php use Attendance\Branches; ?>
 <div class="page-head"><h1>Holidays</h1></div>
 <div class="row g-3">
   <div class="col-lg-6"><form method="post" class="panel h-100"><?= csrf() ?>

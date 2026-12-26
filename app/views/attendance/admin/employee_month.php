@@ -2,14 +2,14 @@
 use Attendance\Month;
 use Attendance\Services\Corrections;
 use Attendance\Services\Shifts;
-use MedCare\Branches;
+use Attendance\Branches;
 use MedCare\Clock;
 $today = Clock::today();
 $chosen = $day !== '' ? $days[$day] : null;
 $time = static fn (?string $value): string => $value ? substr($value, 11) : '';
 ?>
 <div class="page-head">
-  <div><h1><?= e($employee['name']) ?></h1><span class="text-secondary"><?= e("{$employee['code']} · {$employee['department']} · " . Branches::label($employee['branch'])) ?></span></div>
+  <div><h1><?= e($employee['name']) ?></h1><span class="text-secondary"><?= e(implode(' · ', array_filter([$employee['code'], $employee['department'], Branches::label($employee['branch'])]))) ?></span></div>
   <?= view('attendance/month_nav', ['address' => "/admin/attendance/{$employee['id']}", 'month' => $month]) ?>
   <a class="btn btn-outline-primary" href="<?= hr_url("/admin/employees/{$employee['id']}") ?>">Employee details</a>
 </div>

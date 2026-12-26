@@ -5,7 +5,7 @@ namespace Attendance\Services;
 
 use Attendance\Month;
 use Attendance\Store;
-use MedCare\Branches;
+use Attendance\Branches;
 use MedCare\Clock;
 use MedCare\Db;
 use MedCare\NotFoundError;
@@ -155,7 +155,7 @@ final class Files
     public static function staffSample(): string
     {
         $columns = array_map(static fn (array $names): array => [$names[0], 'text'], array_values(Employees::COLUMNS));
-        return self::sheet('Staff list', $columns, [['', '12', 'Example Name (delete this row)', 'Palwal', 'Nursing',
+        return self::sheet('Staff list', $columns, [['', '12', 'Example Name (delete this row)', '', 'Nursing',
             'Staff nurse', '01/04/2026', '21000', '10500', 'Tuesday', '', 'yes', 'yes', '', '', '', '', '4.5']]);
     }
 
@@ -184,7 +184,8 @@ final class Files
         $money = static fn (int $paise): string => ltrim(Units::formatMoney($paise), '₹');
         $page = Pdf::image('logo', self::MARGIN, 748, 138, 54)
             . Pdf::line($right, 782, $details['company'], 14, true, 'right', self::DARK)
-            . Pdf::line($right, 766, 'Branch: ' . Payroll::branchLabel($slip), 9, false, 'right', self::GREY)
+            . (Payroll::branchLabel($slip) === '' ? ''
+                : Pdf::line($right, 766, 'Branch: ' . Payroll::branchLabel($slip), 9, false, 'right', self::GREY))
             . Pdf::box(self::MARGIN, 738, $width, 1.4, '0 0.44 0.51')
             . Pdf::line($middle, 714, 'Payslip for ' . Month::name($slip['month']), 13, true, 'center');
         if ($slip['status'] !== 'FINAL') {

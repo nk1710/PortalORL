@@ -12,7 +12,7 @@ use Attendance\Services\Settings;
 use Attendance\Services\Shifts;
 use Attendance\Web;
 use MedCare\AppError;
-use MedCare\Branches;
+use Attendance\Branches;
 use MedCare\Db;
 use MedCare\FormReader;
 use MedCare\Page;
@@ -52,7 +52,7 @@ final class EmployeePages
             'code' => $form->text('code', 'Employee ID', true, 20),
             'device_code' => $form->text('device_code', 'Biometric ID', false, 30),
             'name' => $form->text('name', 'Name', true, 100),
-            'branch' => $form->choice('branch', 'Branch', array_keys(Branches::ALL)),
+            'branch' => $form->choice('branch', 'Branch', ['', ...array_keys(Branches::ALL)]),
             'department_id' => $form->int('department_id', 'Department') ?? 0,
             'designation' => $form->text('designation', 'Designation', false, 100),
             'shift_id' => $shift ?: null,

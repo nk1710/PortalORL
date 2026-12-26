@@ -2,7 +2,7 @@
 use Attendance\Month;
 use Attendance\Services\Employees;
 use Attendance\Services\Shifts;
-use MedCare\Branches;
+use Attendance\Branches;
 use MedCare\Units;
 use Portal\Request;
 $isNew = $id === null;
@@ -17,7 +17,7 @@ $opening = $employee['leave_opening'] === null ? '' : days($employee['leave_open
     <?= field('name', 'Name', $employee['name'], ['required' => true, 'maxlength' => 100]) ?>
     <?= field('code', 'Employee ID', $employee['code'], ['required' => true, 'maxlength' => 20, 'help' => 'Also the user name for the employee portal']) ?>
     <?= field('device_code', 'Biometric ID', $employee['device_code'], ['maxlength' => 30, 'help' => 'The number of the employee in the biometric machine']) ?>
-    <?= choice('branch', 'Branch', Branches::ALL, $employee['branch']) ?>
+    <?= choice('branch', 'Branch', ['' => 'Not entered'] + Branches::ALL, $employee['branch']) ?>
     <div class="col-md-4"><label class="form-label required" for="department_id">Department</label>
       <select class="form-select" id="department_id" name="department_id" required data-department><option value="">Please choose</option>
         <?php foreach ($departments as $key => $label): ?><option value="<?= $key ?>"<?= selected((string) $key === (string) $employee['department_id']) ?>><?= e($label) ?></option><?php endforeach ?></select></div>

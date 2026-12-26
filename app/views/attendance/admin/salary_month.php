@@ -2,7 +2,7 @@
 use Attendance\Month;
 use Attendance\Services\Files;
 use Attendance\Services\Payroll;
-use MedCare\Branches;
+use Attendance\Branches;
 use MedCare\Clock;
 $isFinal = ($state['status'] ?? '') === 'FINAL';
 $address = "/admin/salary/$month";

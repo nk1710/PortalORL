@@ -1,6 +1,6 @@
 <?php
 /** Branch and department filter that reloads the page. $branch, $department, $departments, $hidden (name => value), $all */
-use MedCare\Branches;
+use Attendance\Branches;
 ?>
 <form method="get" class="filters no-print">
   <?php foreach ($hidden as $name => $value): ?><input type="hidden" name="<?= e($name) ?>" value="<?= e($value) ?>"><?php endforeach ?>

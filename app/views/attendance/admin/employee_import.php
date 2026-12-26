@@ -11,7 +11,7 @@
     <div class="col-md-6"><label class="form-label required" for="file">Excel file</label><input class="form-control" type="file" id="file" name="file" accept=".xlsx,.xls,.csv" required></div>
     <div class="col-md-3"><button class="btn btn-primary w-100">Import</button></div>
   </div>
-  <p class="form-text mt-3 mb-0">An empty employee ID gets the next free number. An empty branch means Palwal. Without a week off, the day from the settings is used.</p>
+  <p class="form-text mt-3 mb-0">An empty employee ID gets the next free number. The branch can stay empty, or be <?= e(implode(', ', Attendance\Branches::ALL)) ?>. Without a week off, the day from the settings is used.</p>
 </form>
 <form method="post" action="<?= hr_url('/admin/employees/leave') ?>" enctype="multipart/form-data" class="panel mt-3">
   <?= csrf() ?>

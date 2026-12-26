@@ -325,6 +325,21 @@ use MedCare\ValidationError;
         $june()[0], $db->value("SELECT status FROM corrections WHERE employee_id = ? AND day = '2026-06-03'", [$remote])]);
     $check('no work from home in the future', 0, Corrections::setHomeMonth($db, $hr, $remote, Month::add(Month::current(), 1)));
 
+    // The branch is optional, and attendance has a branch without a pharmacy.
+    $branchOf = static fn (): string => Employees::get($db, $nurse)['branch'];
+    Employees::update($db, $hr, $nurse, ['branch' => '']);
+    $empty = $branchOf();
+    Employees::update($db, $hr, $nurse, ['branch' => 'jasola']);
+    $check('an employee can have no branch, or Jasola', ['', 'jasola'], [$empty, $branchOf()]);
+    $check('an unknown branch is refused', ValidationError::class,
+        $error(static fn () => Employees::update($db, $hr, $nurse, ['branch' => 'delhi'])));
+    $check('the pharmacy has no branch Jasola', false, \MedCare\Branches::exists('jasola'));
+    Employees::update($db, $hr, $nurse, ['branch' => '']);
+    $withoutBranch = array_column(Payroll::slips($db, '2026-01'), null, 'employee_id')[$nurse];
+    $withoutBranch['details']['branch'] = '';
+    $check('a payslip without a branch', false, str_contains((string) file_get_contents(Files::payslips([$withoutBranch])), 'Branch:'));
+    Employees::update($db, $hr, $nurse, ['branch' => 'palwal']);
+
     // PF and ESIC start in a month
     $deducted = static function (string $from) use ($db, $hr): int {
         Settings::save($db, $hr, ['pf_esi_from' => $from]);

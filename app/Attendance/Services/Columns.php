@@ -4,7 +4,7 @@ declare(strict_types=1);
 namespace Attendance\Services;
 
 use MedCare\BadValue;
-use MedCare\Branches;
+use Attendance\Branches;
 use MedCare\Spreadsheet\Sheet;
 
 /** Finds the columns of an uploaded Excel file by their headings. */

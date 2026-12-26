@@ -9,7 +9,7 @@ use Attendance\Services\Payroll;
 use Attendance\Services\SalaryImport;
 use Attendance\Services\Settings;
 use Attendance\Web;
-use MedCare\Branches;
+use Attendance\Branches;
 use MedCare\Db;
 use MedCare\FormReader;
 use MedCare\NotFoundError;
