@@ -25,14 +25,27 @@ final class SalaryImport
         'days' => ['payabledays', 'paiddays'],
         'deduction' => ['deduction', 'otherdeduction'],
         'note' => ['justification', 'deductionfor'],
+        'working' => ['workingday', 'workingdays'],
+        'off' => ['wo', 'weekoff'],
+        'holidays' => ['gh', 'holidays'],
+        'worked' => ['noofworkedday', 'noofworkeddays', 'workeddays'],
+        'leave' => ['paidleave'],
+        'ot_now' => ['currenttotalotindays', 'currenttotalot'],
+        'ot_before' => ['perviousmonthot', 'previousmonthot'],
+        'ot_adjusted' => ['otadjusted'],
+        'da' => ['da'],
     ];
+    /** Days that are kept with the payslip. They do not change the salary: only the payable days do. */
+    private const KEPT = ['working', 'off', 'holidays', 'worked', 'leave', 'ot_now', 'ot_before', 'ot_adjusted'];
     private const NOTE_LENGTH = 40;
 
     /**
      * Takes over the sheet and calculates the month. Empty cells change nothing, and nothing is changed when a
      * row has a mistake. Rows of people who are not in the list of employees are left out and returned.
      *
-     * @return array{count: int, unknown: list<string>, withoutDays: list<string>}
+     * A text such as "Work From Home" instead of the working days means that the whole month is paid.
+     *
+     * @return array{count: int, unknown: list<string>, withoutDays: list<string>, fullMonth: list<string>}
      */
     public static function import(Db $db, Actor $actor, string $file, string $month): array
     {
@@ -53,7 +66,7 @@ final class SalaryImport
                 $byCode[mb_strtolower($employee['code'])] = $employee['id'];
                 $byName[Sheet::simplify($employee['name'])][] = $employee['id'];
             }
-            $seen = $unknown = $withoutDays = $errors = [];
+            $seen = $unknown = $withoutDays = $fullMonth = $errors = [];
             foreach ($sheet->rows as $number => $row) {
                 $cell = array_map(static fn (?int $column): mixed => $column === null ? null : ($row[$column] ?? null), $columns);
                 $text = array_map(static fn (mixed $value): string => Validation::squash(Validation::string($value)), $cell);
@@ -76,6 +89,11 @@ final class SalaryImport
                         throw new BadValue('is in the sheet twice');
                     }
                     $seen[$id] = true;
+                    $isFullMonth = $text['days'] === '' && preg_match('/[a-z]/i', $text['working']) === 1;
+                    if ($isFullMonth) {
+                        $cell['days'] = $text['days'] = (string) Month::days($month);
+                        $fullMonth[] = $label;
+                    }
                     self::setRow($db, $actor, $id, $month, $cell, $text);
                     if ($text['days'] === '') {
                         $withoutDays[] = $label;
@@ -92,7 +110,8 @@ final class SalaryImport
             }
             Payroll::calculate($db, $actor, $month);
             Audit::record($db, $actor, 'IMPORT', 'salary', $month, new: ['employees' => count($seen)]);
-            return ['count' => count($seen), 'unknown' => $unknown, 'withoutDays' => $withoutDays];
+            return ['count' => count($seen), 'unknown' => $unknown, 'withoutDays' => $withoutDays,
+                'fullMonth' => $fullMonth];
         });
     }
 
@@ -116,7 +135,7 @@ final class SalaryImport
         if ($old === null || $old['gross'] !== $gross || ($basic !== null && $old['basic'] !== $basic)) {
             Employees::setSalary($db, $actor, $id, $month, $gross, $basic);
         }
-        $slip = $db->row('SELECT id, manual_halves, deduction, deduction_note FROM payslips WHERE month = ? AND employee_id = ?',
+        $slip = $db->row('SELECT id, manual_halves, deduction, deduction_note, sheet FROM payslips WHERE month = ? AND employee_id = ?',
             [$month, $id]);
         $new = [];
         if ($days !== null) {
@@ -126,6 +145,19 @@ final class SalaryImport
             $new['deduction'] = $deduction;
             $new['deduction_note'] = $deduction === 0 ? ''
                 : mb_substr($text['note'] === '' ? 'Deduction' : $text['note'], 0, self::NOTE_LENGTH);
+        }
+        $kept = [];
+        foreach (self::KEPT as $key) {
+            // A text, such as "Work From Home", is not a number of days.
+            if ($text[$key] !== '' && !preg_match('/[a-z]/i', $text[$key])) {
+                $kept[$key] = $read($key, self::COLUMNS[$key][0], Leaves::parseDays(...));
+            }
+        }
+        if ($text['da'] !== '') {
+            $kept['da'] = $read('da', 'DA', static fn (mixed $value): int => Validation::money($value, true));
+        }
+        if ($kept) {
+            $new['sheet'] = json_encode($kept + (json_decode($slip['sheet'], true) ?: []), JSON_THROW_ON_ERROR);
         }
         $before = array_intersect_key($slip, $new);
         if ($new && $before != $new) {

@@ -113,7 +113,7 @@ final class Payroll
             $db->run('INSERT INTO pay_months (month, status, calculated_at) VALUES (?, \'DRAFT\', ?) '
                 . 'ON CONFLICT (month) DO UPDATE SET calculated_at = excluded.calculated_at', [$month, Clock::timestamp()]);
             $adjustments = array_column($db->all('SELECT employee_id, addition, addition_note, deduction, deduction_note, '
-                . 'manual_halves FROM payslips WHERE month = ?', [$month]), null, 'employee_id');
+                . 'manual_halves, sheet FROM payslips WHERE month = ?', [$month]), null, 'employee_id');
             $db->run('DELETE FROM payslips WHERE month = ?', [$month]);
             $withoutSalary = [];
             foreach (Days::between($db, Month::first($month), Month::last($month)) as $id => $days) {
@@ -133,8 +133,16 @@ final class Payroll
                 $values = self::compute($salary, $total, Month::days($month), $settings, (bool) $employee['has_pf'],
                     self::isInEsi($db, $employee, $month, $salary['gross'], $settings['esi_limit']));
                 $values += ['addition' => 0, 'addition_note' => '', 'deduction' => 0, 'deduction_note' => '',
-                    'manual_halves' => null];
+                    'manual_halves' => null, 'sheet' => ''];
                 $values = array_replace($values, array_diff_key($adjustments[$id] ?? [], ['employee_id' => 1]));
+                // The salary sheet of the hospital replaces the days that the machine has counted.
+                $sheet = json_decode($values['sheet'], true) ?: [];
+                if ($sheet) {
+                    $total = array_intersect_key($sheet, array_flip(['worked', 'leave', 'off', 'holidays'])) + $total;
+                }
+                if ($manual !== null) {
+                    $total['absent'] = max(0, Month::days($month) * 2 - $total['paid']);
+                }
                 $details = array_intersect_key($employee, array_flip(['code', 'name', 'branch', 'department', 'designation',
                     'joined_on', 'uan', 'esi_no', 'bank_account', 'bank_ifsc']))
                     + ['company' => $settings['company_name'], 'days' => array_intersect_key($total, $shown)];

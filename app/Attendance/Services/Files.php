@@ -18,7 +18,7 @@ final class Files
 {
     /** Lists of a month: name in the address => title */
     public const LISTS = ['salary' => 'Salary register', 'bank' => 'Bank transfer list', 'pf' => 'PF list',
-        'esic' => 'ESIC list'];
+        'esic' => 'ESIC list', 'sheet' => 'Salary sheet'];
     private const MARGIN = 44;
     private const DARK = '0.12 0.10 0.42';
     private const GREY = '0.35 0.39 0.48';
@@ -82,13 +82,52 @@ final class Files
                 static fn (array $slip): array => [...$start($slip), $slip['details']['esi_no'], days($slip['paid_halves']),
                     $slip['earnings'] - $slip['addition'], $slip['esi'], $slip['employer_esi'],
                     $slip['esi'] + $slip['employer_esi']]],
+            // The format of the hospital. It can be changed in Excel and imported again.
+            'sheet' => self::hospitalSheet($db, $month),
         };
         if ($list === 'pf' || $list === 'esic') {
             $key = $list === 'pf' ? 'pf' : 'esi';
             $slips = array_filter($slips, static fn (array $slip): bool => $slip[$key] > 0);
         }
         $rows = array_map($row, array_values($slips));
-        return self::sheet("$title " . Month::name($month), $columns, $rows, self::sums($columns, $rows));
+        return self::sheet("$title " . Month::name($month), $columns, $rows,
+            $list === 'sheet' ? null : self::sums($columns, $rows)); // a total would be read as an employee
+    }
+
+    /** @return array{list<array>, callable} columns, and the function that makes the row of a payslip */
+    private static function hospitalSheet(Db $db, string $month): array
+    {
+        $hraRate = Settings::all($db)['hra_rate'];
+        $basics = [];
+        foreach ($db->all('SELECT id FROM employees') as ['id' => $id]) {
+            $basics[$id] = Employees::salary($db, $id, $month)['basic'] ?? 0;
+        }
+        $columns = [['SR. NO.', 'number'], ['Employee ID', 'text'], ['EMPLOYEE NAME', 'text'], ['Designation', 'text'],
+            ['DOJ', 'text'], ['SALARY/MONTH', 'money'], ['Basic', 'money'], ['HRA', 'money'], ['DA', 'money'],
+            ['Special Allowance', 'money'], ['Total Earning', 'money'], ['WORKING DAY', 'number'], ['WO', 'number'],
+            ['GH', 'number'], ['No.of Worked Day', 'number'], ['SALARY /DAY', 'money'], ['PAID LEAVE', 'number'],
+            ['LWP', 'number'], ['CURRENT TOTAL OT (IN DAYS)', 'number'], ['PREVIOUS MONTH OT', 'number'],
+            ['OT ADJUSTED', 'number'], ['OT CARRY FORWARD', 'number'], ['PAYABLE DAYS', 'number'], ['PF', 'money'],
+            ['ESIC', 'money'], ['DEDUCTION', 'money'], ['JUSTIFICATION', 'text'], ['FINAL SALARY', 'money']];
+        $number = 0;
+        return [$columns, static function (array $slip) use (&$number, $basics, $hraRate, $month): array {
+            $kept = json_decode($slip['sheet'], true) ?: [];
+            $days = $slip['details']['days'];
+            $all = Month::days($month) * 2;
+            $basic = min($slip['gross'], $basics[$slip['employee_id']]);
+            $hra = min($slip['gross'] - $basic, Units::divideHalfUp($basic * $hraRate, Units::RATE_SCALE));
+            $da = min($slip['gross'] - $basic - $hra, $kept['da'] ?? 0);
+            $overtime = ['now' => $kept['ot_now'] ?? 0, 'before' => $kept['ot_before'] ?? 0, 'adjusted' => $kept['ot_adjusted'] ?? 0];
+            return [++$number, $slip['details']['code'], $slip['details']['name'], $slip['details']['designation'],
+                Clock::displayDate($slip['details']['joined_on']), $slip['gross'], $basic, $hra, $da,
+                $slip['gross'] - $basic - $hra - $da, $slip['earnings'],
+                days($kept['working'] ?? max(0, $all - $days['off'] - $days['holidays'])), days($days['off']),
+                days($days['holidays']), days($days['worked']), Units::divideHalfUp($slip['gross'] * 2, $all),
+                days($days['leave']), days(max(0, $slip['total_halves'] - $slip['paid_halves'])), days($overtime['now']),
+                days($overtime['before']), days($overtime['adjusted']),
+                days(max(0, $overtime['now'] + $overtime['before'] - $overtime['adjusted'])), days($slip['paid_halves']),
+                $slip['pf'], $slip['esi'], $slip['deduction'], $slip['deduction_note'], $slip['net']];
+        }];
     }
 
     /** One row per employee and one column per day. */

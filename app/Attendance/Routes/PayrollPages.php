@@ -38,6 +38,10 @@ final class PayrollPages
                 Shared::flash('Left out, because no employee has this name or ID in this month: '
                     . implode(', ', $result['unknown']) . '. Please change them on their payslip.', 'warning');
             }
+            if ($result['fullMonth']) {
+                Shared::flash('Paid for the whole month, because the sheet has a text instead of working days: '
+                    . implode(', ', $result['fullMonth']) . '.', 'info');
+            }
             if ($result['withoutDays']) {
                 Shared::flash('No payable days in the sheet, so the attendance counts: '
                     . implode(', ', $result['withoutDays']) . '.', 'warning');

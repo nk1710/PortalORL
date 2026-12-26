@@ -27,5 +27,5 @@ $open = array_values(array_diff([Month::add(Month::current(), -1), Month::curren
     <?= field('month', 'Month', Month::add(Month::current(), -1), ['type' => 'month', 'required' => true, 'width' => 'col-md-4']) ?>
     <div class="col-md-3"><button class="btn btn-primary w-100">Import salaries</button></div>
   </div>
-  <p class="form-text mt-3 mb-0">Columns: Employee ID or Employee name, Salary/month, and if needed Basic, Payable days, Deduction and Justification. Empty cells change nothing. HRA, special allowance, PF and ESIC follow the settings.</p>
+  <p class="form-text mt-3 mb-0">Use the salary sheet of the hospital as it is: Employee name (or Employee ID), Salary/month, Basic, WO, GH, worked days, paid leave, OT, Payable days, Deduction and Justification. The payable days of the sheet count instead of the attendance. Empty cells change nothing. To correct a month in Excel, open it, download &quot;Salary sheet&quot;, change it and import it here. HRA, special allowance, PF and ESIC follow the settings.</p>
 </form>

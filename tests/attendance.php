@@ -330,7 +330,7 @@ use MedCare\ValidationError;
     $slipOf = static fn (int $id): array => array_column(Payroll::slips($db, '2026-04'), null, 'employee_id')[$id];
     $result = SalaryImport::import($db, $hr, $salary('1,Person ORL001,25000,12000,25.5,1000,Advance,x', '2,Person ORL002,60000,,,,,',
         '3,Stranger,100,,,,,', ',Total,,,,,,'), '2026-04');
-    $check('a salary sheet is imported', [2, ['Stranger'], ['Person ORL002']], array_values($result));
+    $check('a salary sheet is imported', [2, ['Stranger'], ['Person ORL002'], []], array_values($result));
     $slip = $slipOf($accountant);
     $check('values of the salary sheet', [2_500_000, 51, 1_020_000, 100_000, 'Advance', 2_125_000],
         [$slip['gross'], $slip['paid_halves'], $slip['basic_pay'], $slip['deduction'], $slip['deduction_note'], $slip['earnings']]);
@@ -346,6 +346,23 @@ use MedCare\ValidationError;
             => SalaryImport::import($db, $hr, $salary('1,Person ORL001,20000,,10,,,', "2,$row"), '2026-04')),
             $slipOf($accountant)['paid_halves'], Employees::salary($db, $accountant, '2026-04')['gross']]);
     }
+    $full = $csv('salary.csv', ['EMPLOYEE NAME,SALARY/MONTH,DA,WORKING DAY,WO,GH,No.of Worked Day,PAID LEAVE,CURRENT TOTAL OT (IN DAYS),'
+        . 'PERVIOUS MONTH OT,OT ADJUSTED,PAYABLE DAYS', 'Person ORL001,25000,150,26,4,0,22.5,1,2,3,1,28.5', 'Person ORL002,60000,,Work From Home,,,,,,,,']);
+    $check('a text instead of working days pays the whole month', [['Person ORL002'], 60], [
+        SalaryImport::import($db, $hr, $full, '2026-04')['fullMonth'], $slipOf($nurse)['paid_halves']]);
+    $days = $slipOf($accountant)['details']['days'];
+    $check('days of the salary sheet are on the payslip', [45, 2, 8, 0, 3],
+        [$days['worked'], $days['leave'], $days['off'], $days['holidays'], $days['absent']]);
+    $before = Payroll::slips($db, '2026-04');
+    $again = Files::salaryList($db, '2026-04', 'sheet', '');
+    $sheet = Sheet::read($again, ['employeeid', 'payabledays', 'finalsalary']);
+    $line = array_combine($sheet->headers, array_values(array_filter($sheet->rows,
+        static fn (array $row): bool => $row[1] === 'ORL001'))[0]);
+    $check('the salary sheet has the columns of the hospital', [28.5, 4.0, 150.0, 1.5], array_map(floatval(...),
+        [$line['PAYABLE DAYS'], $line['OT CARRY FORWARD'], $line['DA'], $line['LWP']]));
+    SalaryImport::import($db, $hr, $again, '2026-04');
+    $check('a downloaded salary sheet can be imported again', array_column($before, 'net', 'employee_id'),
+        array_column(Payroll::slips($db, '2026-04'), 'net', 'employee_id'));
     $check('the salary register is not a salary sheet', ValidationError::class, $error(static fn ()
         => SalaryImport::import($db, $hr, Files::salaryList($db, '2026-04', 'salary', ''), '2026-04')));
 
