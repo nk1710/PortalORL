@@ -1,4 +1,5 @@
 <?php
+use Attendance\Month;
 use Attendance\Services\Corrections;
 use Attendance\Services\Shifts;
 use MedCare\Branches;
@@ -27,6 +28,18 @@ $time = static fn (?string $value): string => $value ? substr($value, 11) : '';
       <a class="btn btn-outline-secondary" href="<?= e(hr_url("/admin/attendance/{$employee['id']}", ['month' => $month])) ?>">Cancel</a></div>
   </div>
 </form>
+<?php endif ?>
+<?php if (!$isFinal && $month <= Month::current()): ?>
+<div class="panel d-flex flex-wrap align-items-center gap-2">
+  <div class="flex-grow-1"><strong>Work from home for the whole month</strong>
+    <div class="form-text mt-0">Fills absent, half and missing-punch days until today. Days off, holidays, leave, full days at work and earlier changes stay.</div></div>
+  <form method="post" action="<?= hr_url("/admin/attendance/{$employee['id']}/home") ?>" data-confirm="<?= e("Set {$employee['name']} to work from home for " . Month::name($month) . '?') ?>"><?= csrf() ?>
+    <input type="hidden" name="month" value="<?= e($month) ?>"><button class="btn btn-primary">Set whole month to WFH</button></form>
+  <?php if (in_array('WFH', array_column($days, 'status'), true)): ?>
+  <form method="post" action="<?= hr_url("/admin/attendance/{$employee['id']}/home") ?>" data-confirm="Remove work from home from all days of this month?"><?= csrf() ?>
+    <input type="hidden" name="month" value="<?= e($month) ?>"><input type="hidden" name="remove" value="1"><button class="btn btn-outline-danger">Remove WFH</button></form>
+  <?php endif ?>
+</div>
 <?php endif ?>
 <div class="panel"><div class="table-responsive"><table class="table align-middle mb-0">
   <thead><tr><th>Day</th><th>In</th><th>Out</th><th class="num">Hours</th><th class="num">Extra</th><th>Shift</th><th>Status</th><th>All punches</th><th></th></tr></thead>

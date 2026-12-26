@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Attendance\Services;
 
+use Attendance\Month;
 use MedCare\Actor;
 use MedCare\Clock;
 use MedCare\Db;
@@ -96,6 +97,46 @@ final class Corrections
                     'username' => $actor->username, 'created_at' => Clock::timestamp()]);
             }
             Audit::record($db, $actor, 'CORRECT', 'attendance', "{$employee['code']} $day", $old, $new, $reason);
+        });
+    }
+
+    /** Statuses of days that "Work from home" for a whole month replaces. An empty one is today without a punch. */
+    private const NOT_FULL = ['A', 'MP', 'HD', ''];
+
+    /**
+     * Marks all days of a month until today as "Work from home", and returns their number.
+     *
+     * Days off, holidays, leave, full days at work and days that were corrected before stay as they are.
+     */
+    public static function setHomeMonth(Db $db, Actor $actor, int $employeeId, string $month): int
+    {
+        return $db->transaction(static function () use ($db, $actor, $employeeId, $month): int {
+            Payroll::requireOpen($db, Month::first($month), Month::last($month));
+            $employee = Employees::get($db, $employeeId);
+            $last = min(Month::last($month), Clock::today(), $employee['left_on'] ?? Clock::today());
+            $count = 0;
+            foreach (Days::between($db, Month::first($month), Month::last($month), $employeeId)[$employeeId] ?? [] as $day => $result) {
+                if ($day >= $employee['joined_on'] && $day <= $last && !$result['is_off'] && $result['holiday'] === ''
+                        && !$result['correction'] && !$result['leave'] && in_array($result['status'], self::NOT_FULL, true)) {
+                    self::set($db, $actor, $employeeId, $day, 'WFH', null, null, 'Work from home for the whole month');
+                    $count++;
+                }
+            }
+            return $count;
+        });
+    }
+
+    /** Removes "Work from home" from all days of a month, so the punches count again. */
+    public static function removeHomeMonth(Db $db, Actor $actor, int $employeeId, string $month): int
+    {
+        return $db->transaction(static function () use ($db, $actor, $employeeId, $month): int {
+            Payroll::requireOpen($db, Month::first($month), Month::last($month));
+            $days = $db->all("SELECT day FROM corrections WHERE employee_id = ? AND status = 'WFH' AND day BETWEEN ? AND ?",
+                [$employeeId, Month::first($month), Month::last($month)]);
+            foreach ($days as ['day' => $day]) {
+                self::set($db, $actor, $employeeId, $day, '', null, null, 'Work from home of the month removed');
+            }
+            return count($days);
         });
     }
 

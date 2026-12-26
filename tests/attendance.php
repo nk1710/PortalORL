@@ -309,6 +309,20 @@ use MedCare\ValidationError;
     Settings::save($db, $hr, ['week_off' => 7]);
     $check('the day off is Tuesday unless the settings say otherwise', [2, 7], [$first, $weekOff('T2')]);
 
+    // Work from home for a whole month: June 2026 has 30 days and 5 Tuesdays.
+    $remote = $db->value("SELECT id FROM employees WHERE code = 'T1'");
+    $june = static function () use ($db, $remote): array {
+        $days = Days::between($db, '2026-06-01', '2026-06-30', $remote)[$remote];
+        return [count(array_keys(array_column($days, 'status'), 'WFH', true)), Days::totals($days, Settings::all($db))['paid']];
+    };
+    Corrections::set($db, $hr, $remote, '2026-06-03', 'A', null, null, 'Was away');
+    Holidays::add($db, $hr, [['day' => '2026-06-05', 'name' => 'Test', 'branch' => '']]);
+    $check('a whole month of work from home', [23, [23, 58]], [Corrections::setHomeMonth($db, $hr, $remote, '2026-06'), $june()]);
+    $check('a second click changes nothing', 0, Corrections::setHomeMonth($db, $hr, $remote, '2026-06'));
+    $check('work from home of a month can be removed', [23, 0, 'A'], [Corrections::removeHomeMonth($db, $hr, $remote, '2026-06'),
+        $june()[0], $db->value("SELECT status FROM corrections WHERE employee_id = ? AND day = '2026-06-03'", [$remote])]);
+    $check('no work from home in the future', 0, Corrections::setHomeMonth($db, $hr, $remote, Month::add(Month::current(), 1)));
+
     // Only one admin may be left, and secrets stay out of the audit log.
     $check('the last admin cannot be switched off', ValidationError::class,
         $error(static fn () => Accounts::updateAdmin($db, $hr, 1, false, '')));

@@ -51,6 +51,7 @@ final class App
         ['GET', '/admin/attendance/export', Web::ADMIN, [AttendancePages::class, 'export']],
         ['GET', '/admin/attendance/{id}', Web::ADMIN, [AttendancePages::class, 'employee']],
         ['POST', '/admin/attendance/{id}/correct', Web::ADMIN, [AttendancePages::class, 'correct']],
+        ['POST', '/admin/attendance/{id}/home', Web::ADMIN, [AttendancePages::class, 'homeMonth']],
         ['GET POST', '/admin/import', Web::ADMIN, [AttendancePages::class, 'import']],
         ['POST', '/admin/import/{id}/undo', Web::ADMIN, [AttendancePages::class, 'undoImport']],
         ['GET POST', '/admin/roster', Web::ADMIN, [AttendancePages::class, 'roster']],
