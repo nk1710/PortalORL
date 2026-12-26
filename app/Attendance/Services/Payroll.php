@@ -130,8 +130,9 @@ final class Payroll
                 if ($manual !== null) {
                     $total['paid'] = max(0, min((int) $manual, Month::days($month) * 2));
                 }
-                $values = self::compute($salary, $total, Month::days($month), $settings, (bool) $employee['has_pf'],
-                    self::isInEsi($db, $employee, $month, $salary['gross'], $settings['esi_limit']));
+                $isDeducted = $month >= $settings['pf_esi_from'];
+                $values = self::compute($salary, $total, Month::days($month), $settings, $isDeducted && $employee['has_pf'],
+                    $isDeducted && self::isInEsi($db, $employee, $month, $salary['gross'], $settings['esi_limit']));
                 $values += ['addition' => 0, 'addition_note' => '', 'deduction' => 0, 'deduction_note' => '',
                     'manual_halves' => null, 'sheet' => ''];
                 $values = array_replace($values, array_diff_key($adjustments[$id] ?? [], ['employee_id' => 1]));

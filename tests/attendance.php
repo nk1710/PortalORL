@@ -237,6 +237,7 @@ use MedCare\ValidationError;
         $pay(3_100_000, 1_550_000, ['extra_halves' => 2], ['off_work_percent' => 200])['extra_pay']);
 
     $check('salary needs a calculation first', ValidationError::class, $error(static fn () => Payroll::finalize($db, $hr, '2026-01')));
+    Settings::save($db, $hr, ['pf_esi_from' => '2026-01']);
     Payroll::calculate($db, $hr, '2026-01');
     $slips = array_column(Payroll::slips($db, '2026-01'), null, 'employee_id');
     // 31 days: only half of the 9th is missing now.
@@ -323,6 +324,16 @@ use MedCare\ValidationError;
     $check('work from home of a month can be removed', [23, 0, 'A'], [Corrections::removeHomeMonth($db, $hr, $remote, '2026-06'),
         $june()[0], $db->value("SELECT status FROM corrections WHERE employee_id = ? AND day = '2026-06-03'", [$remote])]);
     $check('no work from home in the future', 0, Corrections::setHomeMonth($db, $hr, $remote, Month::add(Month::current(), 1)));
+
+    // PF and ESIC start in a month
+    $deducted = static function (string $from) use ($db, $hr): int {
+        Settings::save($db, $hr, ['pf_esi_from' => $from]);
+        Payroll::calculate($db, $hr, '2026-02');
+        $slips = Payroll::slips($db, '2026-02');
+        return array_sum(array_map(static fn (array $slip): int
+            => $slip['pf'] + $slip['esi'] + $slip['employer_pf'] + $slip['employer_esi'], $slips));
+    };
+    $check('no PF and ESIC before their first month', [0, true], [$deducted('2026-03'), $deducted('2026-02') > 0]);
 
     // Salary sheet of a month
     $salary = static fn (string ...$rows): string => $csv('salary.csv', ['ORL Hospital', 'Salary of April 2026',

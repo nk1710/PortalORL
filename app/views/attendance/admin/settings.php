@@ -39,6 +39,7 @@ $months = array_map(static fn (int $month): string => date('F', mktime(0, 0, 0, 
     <?= $number('off_work_percent', 'Extra pay for work on a day off or holiday (%)', '0: nothing extra, 100: one more day, 200: double') ?>
     <?= $percent('basic_rate', 'Basic (% of gross)', 'Used when no basic salary is entered') ?>
     <?= $percent('hra_rate', 'HRA (% of basic)', 'The rest of the gross is the special allowance') ?>
+    <?= field('pf_esi_from', 'PF and ESIC from', $value('pf_esi_from'), ['type' => 'month', 'required' => true, 'help' => 'Nothing is deducted in earlier months']) ?>
     <?= $percent('pf_rate', 'PF, employee and employer each (% of basic)') ?>
     <?= field('pf_ceiling', 'PF only up to this basic (₹)', $value('pf_ceiling', Units::rupees($settings['pf_ceiling'])), ['required' => true, 'inputmode' => 'decimal', 'help' => '12% of ₹25,000 are ₹3,000']) ?>
     <?= $percent('esi_employee_rate', 'ESIC of the employee (% of gross)') ?>
