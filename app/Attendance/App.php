@@ -74,6 +74,7 @@ final class App
         ['POST', '/admin/employees/{id}/login', Web::ADMIN, [EmployeePages::class, 'resetLogin']],
 
         ['GET', '/admin/salary', Web::ADMIN, [PayrollPages::class, 'index']],
+        ['POST', '/admin/salary/import', Web::ADMIN, [PayrollPages::class, 'import']],
         ['GET', '/admin/salary/{month}', Web::ADMIN, [PayrollPages::class, 'month']],
         ['POST', '/admin/salary/{month}/calculate', Web::ADMIN, [PayrollPages::class, 'calculate']],
         ['POST', '/admin/salary/{month}/finalize', Web::ADMIN, [PayrollPages::class, 'finalize']],

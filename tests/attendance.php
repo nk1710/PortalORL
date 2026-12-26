@@ -12,6 +12,7 @@ use Attendance\Services\Holidays;
 use Attendance\Services\Leaves;
 use Attendance\Services\Payroll;
 use Attendance\Services\Punches;
+use Attendance\Services\SalaryImport;
 use Attendance\Services\Settings;
 use Attendance\Services\Shifts;
 use Attendance\Store as AttendanceStore;
@@ -236,6 +237,7 @@ use MedCare\ValidationError;
         $pay(3_100_000, 1_550_000, ['extra_halves' => 2], ['off_work_percent' => 200])['extra_pay']);
 
     $check('salary needs a calculation first', ValidationError::class, $error(static fn () => Payroll::finalize($db, $hr, '2026-01')));
+    Settings::save($db, $hr, ['pf_esi_from' => '2026-01']);
     Payroll::calculate($db, $hr, '2026-01');
     $slips = array_column(Payroll::slips($db, '2026-01'), null, 'employee_id');
     // 31 days: only half of the 9th is missing now.
@@ -322,6 +324,58 @@ use MedCare\ValidationError;
     $check('work from home of a month can be removed', [23, 0, 'A'], [Corrections::removeHomeMonth($db, $hr, $remote, '2026-06'),
         $june()[0], $db->value("SELECT status FROM corrections WHERE employee_id = ? AND day = '2026-06-03'", [$remote])]);
     $check('no work from home in the future', 0, Corrections::setHomeMonth($db, $hr, $remote, Month::add(Month::current(), 1)));
+
+    // PF and ESIC start in a month
+    $deducted = static function (string $from) use ($db, $hr): int {
+        Settings::save($db, $hr, ['pf_esi_from' => $from]);
+        Payroll::calculate($db, $hr, '2026-02');
+        $slips = Payroll::slips($db, '2026-02');
+        return array_sum(array_map(static fn (array $slip): int
+            => $slip['pf'] + $slip['esi'] + $slip['employer_pf'] + $slip['employer_esi'], $slips));
+    };
+    $check('no PF and ESIC before their first month', [0, true], [$deducted('2026-03'), $deducted('2026-02') > 0]);
+
+    // Salary sheet of a month
+    $salary = static fn (string ...$rows): string => $csv('salary.csv', ['ORL Hospital', 'Salary of April 2026',
+        'SR. NO.,EMPLOYEE NAME,SALARY/MONTH,Baisc,PAYABLE DAYS,DEDUCTION,JUSTIFICATION,FINAL SALARY', ...$rows]);
+    $slipOf = static fn (int $id): array => array_column(Payroll::slips($db, '2026-04'), null, 'employee_id')[$id];
+    $result = SalaryImport::import($db, $hr, $salary('1,Person ORL001,25000,12000,25.5,1000,Advance,x', '2,Person ORL002,60000,,,,,',
+        '3,Stranger,100,,,,,', ',Total,,,,,,'), '2026-04');
+    $check('a salary sheet is imported', [2, ['Stranger'], ['Person ORL002'], []], array_values($result));
+    $slip = $slipOf($accountant);
+    $check('values of the salary sheet', [2_500_000, 51, 1_020_000, 100_000, 'Advance', 2_125_000],
+        [$slip['gross'], $slip['paid_halves'], $slip['basic_pay'], $slip['deduction'], $slip['deduction_note'], $slip['earnings']]);
+    $check('an imported payslip can be changed', 60, (static function () use ($db, $hr, $slip, $slipOf, $accountant): int {
+        Payroll::setManualDays($db, $hr, $slip['id'], 60);
+        return $slipOf($accountant)['paid_halves'];
+    })());
+    SalaryImport::import($db, $hr, $salary('1,Person ORL001,25000,,,,,'), '2026-04');
+    $check('empty cells of a salary sheet change nothing', [60, 100_000, 1_200_000], [$slipOf($accountant)['paid_halves'],
+        $slipOf($accountant)['deduction'], Employees::salary($db, $accountant, '2026-04')['basic']]);
+    foreach (['Person ORL002,60000,,31,,,', 'Person ORL002,abc,,30,,,', 'Person ORL001,25000,,30,,,', 'Person ORL002,60000,70000,30,,,'] as $row) {
+        $check("a wrong salary sheet changes nothing: $row", [ValidationError::class, 60, 2_500_000], [$error(static fn ()
+            => SalaryImport::import($db, $hr, $salary('1,Person ORL001,20000,,10,,,', "2,$row"), '2026-04')),
+            $slipOf($accountant)['paid_halves'], Employees::salary($db, $accountant, '2026-04')['gross']]);
+    }
+    $full = $csv('salary.csv', ['EMPLOYEE NAME,SALARY/MONTH,DA,WORKING DAY,WO,GH,No.of Worked Day,PAID LEAVE,CURRENT TOTAL OT (IN DAYS),'
+        . 'PERVIOUS MONTH OT,OT ADJUSTED,PAYABLE DAYS', 'Person ORL001,25000,150,26,4,0,22.5,1,2,3,1,28.5', 'Person ORL002,60000,,Work From Home,,,,,,,,']);
+    $check('a text instead of working days pays the whole month', [['Person ORL002'], 60], [
+        SalaryImport::import($db, $hr, $full, '2026-04')['fullMonth'], $slipOf($nurse)['paid_halves']]);
+    $days = $slipOf($accountant)['details']['days'];
+    $check('days of the salary sheet are on the payslip', [45, 2, 8, 0, 3],
+        [$days['worked'], $days['leave'], $days['off'], $days['holidays'], $days['absent']]);
+    $before = Payroll::slips($db, '2026-04');
+    $again = Files::salaryList($db, '2026-04', 'sheet', '');
+    $sheet = Sheet::read($again, ['employeeid', 'payabledays', 'finalsalary']);
+    $line = array_combine($sheet->headers, array_values(array_filter($sheet->rows,
+        static fn (array $row): bool => $row[1] === 'ORL001'))[0]);
+    $check('the salary sheet has the columns of the hospital', [28.5, 4.0, 150.0, 1.5], array_map(floatval(...),
+        [$line['PAYABLE DAYS'], $line['OT CARRY FORWARD'], $line['DA'], $line['LWP']]));
+    SalaryImport::import($db, $hr, $again, '2026-04');
+    $check('a downloaded salary sheet can be imported again', array_column($before, 'net', 'employee_id'),
+        array_column(Payroll::slips($db, '2026-04'), 'net', 'employee_id'));
+    $check('the salary register is not a salary sheet', ValidationError::class, $error(static fn ()
+        => SalaryImport::import($db, $hr, Files::salaryList($db, '2026-04', 'salary', ''), '2026-04')));
 
     // Leave balances from Excel
     $balances = static fn (string ...$rows): string => $csv('leave.csv', ['Employee ID,Name,Leave balance', ...$rows]);

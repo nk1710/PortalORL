@@ -51,6 +51,7 @@ final class SettingsPages
                     'leave_per_month' => $form->parsed('leave_per_month', 'Leave per month', Leaves::parseDays(...)),
                     'leave_carry' => $form->parsed('leave_carry', 'Leave for the next year', Leaves::parseDays(...)),
                     'pf_ceiling' => $form->money('pf_ceiling', 'PF limit'), 'esi_limit' => $form->money('esi_limit', 'ESIC limit')];
+                $values['pf_esi_from'] = $form->parsed('pf_esi_from', 'First month with PF and ESIC', Month::parse(...));
                 foreach (self::NUMBERS as $key => [$label, $minimum, $maximum]) {
                     $values[$key] = $form->parsed($key, $label, Validation::int(...), true, $minimum, $maximum);
                 }

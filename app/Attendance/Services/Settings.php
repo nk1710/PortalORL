@@ -30,6 +30,7 @@ final class Settings
         'off_work_percent' => 0,
         'basic_rate' => 5000,
         'hra_rate' => 5000,
+        'pf_esi_from' => '2026-12', // first month with PF and ESIC
         'pf_rate' => 1200,
         'pf_ceiling' => 2_500_000,
         'esi_limit' => 2_100_000,
