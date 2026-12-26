@@ -10,6 +10,7 @@ use MedCare\Clock;
 use MedCare\Db;
 use MedCare\NotFoundError;
 use MedCare\Services\Audit;
+use MedCare\Spreadsheet\Sheet;
 use MedCare\Validation;
 use MedCare\ValidationError;
 
@@ -67,6 +68,52 @@ final class Leaves
     {
         $balances = self::balances($db, $employee, Month::current());
         return $balances ? end($balances) : 0;
+    }
+
+    /**
+     * Sets the balance of many employees from an Excel list with the columns Employee ID and Leave balance.
+     *
+     * The balance contains the leave added in $month, but the leave taken in it is not subtracted yet.
+     * Nothing is changed when a row has a mistake. Rows without a balance are skipped.
+     */
+    public static function importBalances(Db $db, Actor $actor, string $file, string $month): int
+    {
+        $codes = ['employeeid', 'empid', 'empcode', 'employeecode'];
+        $balances = ['leavebalance', 'balance', 'balanceindays'];
+        $sheet = Sheet::read($file, [...$codes, ...$balances]);
+        $code = Columns::find($sheet, $codes);
+        $balance = Columns::find($sheet, $balances);
+        if ($code === null || $balance === null) {
+            throw new ValidationError('The file needs the columns "Employee ID" and "Leave balance".');
+        }
+        return $db->transaction(static function () use ($db, $actor, $sheet, $code, $balance, $month): int {
+            $seen = $errors = [];
+            foreach ($sheet->rows as $number => $row) {
+                $id = Validation::squash(Validation::string($row[$code] ?? null));
+                if (Validation::string($row[$balance] ?? null) === '') {
+                    continue;
+                }
+                try {
+                    $employee = $db->row('SELECT id, joined_on FROM employees WHERE code = ?', [$id])
+                        ?? throw new BadValue("has the unknown employee ID '$id'");
+                    if (isset($seen[$employee['id']])) {
+                        throw new BadValue("has the employee ID '$id' again");
+                    }
+                    if ($month < substr($employee['joined_on'], 0, 7)) {
+                        throw new BadValue('is for a month before the joining date');
+                    }
+                    $seen[$employee['id']] = true;
+                    Employees::update($db, $actor, $employee['id'],
+                        ['leave_opening' => self::parseDays($row[$balance]), 'leave_opening_month' => $month]);
+                } catch (BadValue $error) {
+                    $errors[] = "Row $number {$error->getMessage()}.";
+                }
+            }
+            if ($errors || !$seen) {
+                throw new ValidationError([...array_slice($errors, 0, 15), 'Nothing was imported.']);
+            }
+            return count($seen);
+        });
     }
 
     /** Working days of a period: day => halves. */

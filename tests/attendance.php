@@ -323,6 +323,19 @@ use MedCare\ValidationError;
         $june()[0], $db->value("SELECT status FROM corrections WHERE employee_id = ? AND day = '2026-06-03'", [$remote])]);
     $check('no work from home in the future', 0, Corrections::setHomeMonth($db, $hr, $remote, Month::add(Month::current(), 1)));
 
+    // Leave balances from Excel
+    $balances = static fn (string ...$rows): string => $csv('leave.csv', ['Employee ID,Name,Leave balance', ...$rows]);
+    $check('leave balances of known employees', [1, 15, '2026-05'], [Leaves::importBalances($db, $hr, $balances('t1,Off,7.5', 'T2,Off,'), '2026-05'),
+        ...array_values($db->row("SELECT leave_opening, leave_opening_month FROM employees WHERE code = 'T1'"))]);
+    // T1 joined in February, so leave is added from August on.
+    $check('later leave is added to an imported balance', [15, 15, 18],
+        array_values(array_slice(Leaves::balances($db, Employees::get($db, $remote), '2026-08'), 1)));
+    foreach (['Nobody,X,2', 'T1,Off,2.3', 'T2,Off,1'] as $row) {
+        $check("a wrong list of leave balances changes nothing: $row", [ValidationError::class, 15], [$error(static fn ()
+            => Leaves::importBalances($db, $hr, $balances('T1,Off,1', $row, 'T2,Off,1', 'T2,Off,1'), '2026-05')),
+            $db->value("SELECT leave_opening FROM employees WHERE code = 'T1'")]);
+    }
+
     // Only one admin may be left, and secrets stay out of the audit log.
     $check('the last admin cannot be switched off', ValidationError::class,
         $error(static fn () => Accounts::updateAdmin($db, $hr, 1, false, '')));

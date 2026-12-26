@@ -168,6 +168,19 @@ final class EmployeePages
         return Web::page('admin/employee_import', 'Import staff list');
     }
 
+    /** Leave balances of employees who are already in the list. */
+    public static function importLeave(Db $db): Response
+    {
+        return Web::run(static function () use ($db): string {
+            $form = new FormReader();
+            $month = $form->parsed('month', 'Balance of the month', Month::parse(...));
+            $form->check();
+            $count = AttendancePages::withUpload(
+                static fn (string $file): int => Leaves::importBalances($db, Web::actor(), $file, $month));
+            return "The leave balance of $count employee(s) was set for " . Month::name($month) . '.';
+        }, '', '/admin/employees/import');
+    }
+
     public static function sample(Db $db): Response
     {
         return AttendancePages::excel(Files::staffSample(), 'staff-list-sample');

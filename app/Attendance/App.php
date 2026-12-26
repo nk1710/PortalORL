@@ -67,6 +67,7 @@ final class App
         ['GET POST', '/admin/employees/new', Web::ADMIN, [EmployeePages::class, 'create']],
         ['GET POST', '/admin/employees/import', Web::ADMIN, [EmployeePages::class, 'import']],
         ['GET', '/admin/employees/sample', Web::ADMIN, [EmployeePages::class, 'sample']],
+        ['POST', '/admin/employees/leave', Web::ADMIN, [EmployeePages::class, 'importLeave']],
         ['POST', '/admin/employees/logins', Web::ADMIN, [EmployeePages::class, 'createLogins']],
         ['GET POST', '/admin/employees/{id}', Web::ADMIN, [EmployeePages::class, 'edit']],
         ['POST', '/admin/employees/{id}/salary', Web::ADMIN, [EmployeePages::class, 'salary']],
