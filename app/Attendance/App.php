@@ -51,6 +51,7 @@ final class App
         ['GET', '/admin/attendance/export', Web::ADMIN, [AttendancePages::class, 'export']],
         ['GET', '/admin/attendance/{id}', Web::ADMIN, [AttendancePages::class, 'employee']],
         ['POST', '/admin/attendance/{id}/correct', Web::ADMIN, [AttendancePages::class, 'correct']],
+        ['POST', '/admin/attendance/{id}/home', Web::ADMIN, [AttendancePages::class, 'homeMonth']],
         ['GET POST', '/admin/import', Web::ADMIN, [AttendancePages::class, 'import']],
         ['POST', '/admin/import/{id}/undo', Web::ADMIN, [AttendancePages::class, 'undoImport']],
         ['GET POST', '/admin/roster', Web::ADMIN, [AttendancePages::class, 'roster']],
@@ -66,6 +67,7 @@ final class App
         ['GET POST', '/admin/employees/new', Web::ADMIN, [EmployeePages::class, 'create']],
         ['GET POST', '/admin/employees/import', Web::ADMIN, [EmployeePages::class, 'import']],
         ['GET', '/admin/employees/sample', Web::ADMIN, [EmployeePages::class, 'sample']],
+        ['POST', '/admin/employees/leave', Web::ADMIN, [EmployeePages::class, 'importLeave']],
         ['POST', '/admin/employees/logins', Web::ADMIN, [EmployeePages::class, 'createLogins']],
         ['GET POST', '/admin/employees/{id}', Web::ADMIN, [EmployeePages::class, 'edit']],
         ['POST', '/admin/employees/{id}/salary', Web::ADMIN, [EmployeePages::class, 'salary']],
@@ -79,6 +81,7 @@ final class App
         ['GET', '/admin/salary/{month}/export/{name}', Web::ADMIN, [PayrollPages::class, 'export']],
         ['GET', '/admin/salary/{month}/payslips', Web::ADMIN, [PayrollPages::class, 'allPayslips']],
         ['GET POST', '/admin/payslips/{id}', Web::ADMIN, [PayrollPages::class, 'payslip']],
+        ['POST', '/admin/payslips/{id}/days', Web::ADMIN, [PayrollPages::class, 'manualDays']],
         ['GET', '/admin/payslips/{id}/pdf', Web::ADMIN, [PayrollPages::class, 'payslipPdf']],
 
         ['GET POST', '/admin/settings', Web::ADMIN, [SettingsPages::class, 'rules']],

@@ -133,6 +133,23 @@ final class AttendancePages
             'isFinal' => (Payroll::month($db, $month)['status'] ?? '') === 'FINAL']);
     }
 
+    /** "Work from home" for all days of a month that are not full yet, or removes it again. */
+    public static function homeMonth(Db $db, int $id): Response
+    {
+        $month = Month::from(Request::form('month'));
+        return Web::run(static function () use ($db, $id): string {
+            $form = new FormReader();
+            $month = $form->parsed('month', 'Month', Month::parse(...));
+            $form->check();
+            if (Request::has('remove')) {
+                return Corrections::removeHomeMonth($db, Web::actor(), $id, $month)
+                    . ' day(s) of ' . Month::name($month) . ' are no longer "Work from home".';
+            }
+            return Corrections::setHomeMonth($db, Web::actor(), $id, $month)
+                . ' day(s) of ' . Month::name($month) . ' were set to "Work from home".';
+        }, '', "/admin/attendance/$id", ['month' => $month]);
+    }
+
     public static function correct(Db $db, int $id): Response
     {
         return Web::run(static function () use ($db, $id): string {

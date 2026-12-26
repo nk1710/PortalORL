@@ -57,17 +57,23 @@ $opening = $employee['leave_opening'] === null ? '' : days($employee['leave_open
   <?php if (!$isNew): ?><div class="form-check mt-4"><input class="form-check-input" type="checkbox" id="login_active" name="login_active"<?= checked((bool) $employee['login_active']) ?>><label class="form-check-label" for="login_active">May log in to the employee portal</label></div><?php endif ?>
   <button class="btn btn-primary mt-4"><?= $isNew ? 'Add employee' : 'Save' ?></button>
 </form>
-<?php if (!$isNew): ?>
+<?php if (!$isNew):
+  $editMonth = Request::query('salary');
+  $editRow = null;
+  foreach ($salaries as $s) { if ($s['from_month'] === $editMonth) { $editRow = $s; break; } }
+  $plain = static fn (int $paise): string => rtrim(rtrim(number_format($paise / 100, 2, '.', ''), '0'), '.');
+?>
 <div class="row g-3">
-  <div class="col-lg-8"><form method="post" action="<?= hr_url("/admin/employees/$id/salary") ?>" class="panel h-100"><?= csrf() ?>
+  <div class="col-lg-8"><form method="post" id="salaryform" action="<?= hr_url("/admin/employees/$id/salary") ?>" class="panel h-100"><?= csrf() ?>
     <h2>Salary per month</h2>
-    <table class="table"><thead><tr><th>From</th><th class="num">Gross</th><th class="num">Basic</th></tr></thead>
-      <?php foreach ($salaries as $salary): ?><tr><td><?= e(Month::name($salary['from_month'])) ?></td><td class="num"><?= money($salary['gross']) ?></td><td class="num"><?= money($salary['basic']) ?></td></tr><?php endforeach ?></table>
+    <p class="text-secondary">To change a salary, click <strong>Edit</strong> on its row, enter the new amount and save. A new month adds a raise; an existing month is replaced.</p>
+    <table class="table"><thead><tr><th>From</th><th class="num">Gross</th><th class="num">Basic</th><th></th></tr></thead>
+      <?php foreach ($salaries as $salary): ?><tr<?= $salary['from_month'] === $editMonth ? ' class="table-active"' : '' ?>><td><?= e(Month::name($salary['from_month'])) ?></td><td class="num"><?= money($salary['gross']) ?></td><td class="num"><?= money($salary['basic']) ?></td><td class="text-end"><a href="<?= e(hr_url("/admin/employees/$id", ['salary' => $salary['from_month']])) ?>#salaryform">Edit</a></td></tr><?php endforeach ?></table>
     <div class="row g-3 align-items-end">
-      <?= field('from_month', 'New salary from', Month::current(), ['type' => 'month', 'required' => true, 'width' => 'col-6 col-md-4']) ?>
-      <?= field('gross', 'Gross', '', ['required' => true, 'inputmode' => 'decimal', 'width' => 'col-6 col-md-3']) ?>
-      <?= field('basic', 'Basic', '', ['inputmode' => 'decimal', 'width' => 'col-6 col-md-3', 'placeholder' => Units::formatRate($settings['basic_rate']) . '%']) ?>
-      <div class="col-6 col-md-2"><button class="btn btn-primary w-100">Save</button></div>
+      <?= field('from_month', $editRow ? 'Salary of' : 'New salary from', Request::form('from_month', $editMonth ?: Month::current()), ['type' => 'month', 'required' => true, 'width' => 'col-6 col-md-4']) ?>
+      <?= field('gross', 'Gross', Request::form('gross', $editRow ? $plain($editRow['gross']) : ''), ['required' => true, 'inputmode' => 'decimal', 'width' => 'col-6 col-md-3']) ?>
+      <?= field('basic', 'Basic', Request::form('basic', $editRow ? $plain($editRow['basic']) : ''), ['inputmode' => 'decimal', 'width' => 'col-6 col-md-3', 'placeholder' => Units::formatRate($settings['basic_rate']) . '%']) ?>
+      <div class="col-6 col-md-2"><button class="btn btn-primary w-100"><?= $editRow ? 'Update' : 'Save' ?></button></div>
     </div></form></div>
   <div class="col-lg-4"><form method="post" action="<?= hr_url("/admin/employees/$id/login") ?>" class="panel h-100"<?= $employee['password_hash'] === null ? '' : ' data-confirm="Make a new password? The old one stops working."' ?>><?= csrf() ?>
     <h2>Login</h2>
