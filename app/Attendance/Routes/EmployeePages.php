@@ -67,7 +67,7 @@ final class EmployeePages
                 ? $form->text('new_department', 'Name of the new department', true, Shifts::DEPARTMENT_LENGTH) : '',
             'shift_id' => $shift ?: null,
             'week_off' => $form->parsed('week_off', 'Weekly day off', Validation::int(...), true, 0, 7) ?? 7,
-            'weekly_offs' => $form->parsed('weekly_offs', 'Days off per week', Validation::int(...), true, 0, 6) ?? 1,
+            'monthly_offs' => $form->parsed('monthly_offs', 'Monthly off', Validation::int(...), false, 0, 31),
             'joined_on' => $form->parsed('joined_on', 'Joining date', Validation::date(...)) ?? '',
             'left_on' => $form->parsed('left_on', 'Last working day', Validation::date(...), false),
             'phone' => $form->parsed('phone', 'Mobile', Validation::phone(...), false) ?? '',

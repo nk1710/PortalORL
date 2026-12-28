@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Attendance\Services;
 
+use Attendance\Month;
 use MedCare\Clock;
 use MedCare\Db;
 
@@ -38,9 +39,9 @@ final class Days
     /** @return array<int, array<string, array>> employee id => day => result, sorted by name */
     public static function between(Db $db, string $from, string $to, ?int $employeeId = null): array
     {
-        // Days off depend on the whole week.
-        $start = (new \DateTimeImmutable($from))->modify('monday this week')->format('Y-m-d');
-        $end = (new \DateTimeImmutable($to))->modify('sunday this week')->format('Y-m-d');
+        // Days off depend on the whole month.
+        $start = Month::first(substr($from, 0, 7));
+        $end = Month::last(substr($to, 0, 7));
         $settings = Settings::all($db);
         $shifts = Shifts::all($db);
         $grouped = static function (string $sql, array $params) use ($db, $employeeId): array {
@@ -90,13 +91,15 @@ final class Days
                     $facts['holidays'][$holiday['day']] = $holiday['name'];
                 }
             }
-            $days = $week = [];
-            for ($day = $start; $day <= $end; $day = Clock::addDays($day, 1)) {
-                $week[$day] = self::day($employee, $day, $facts, $shifts, $settings);
-                if (count($week) === 7) {
-                    $days += self::daysOff($employee, $week);
-                    $week = [];
+            $days = [];
+            for ($month = substr($start, 0, 7); $month <= substr($end, 0, 7); $month = Month::add($month, 1)) {
+                $count = self::monthlyOffs($employee, $month);
+                $facts['off'] = self::plannedOffs($employee, $month, $facts, $count);
+                $own = [];
+                for ($day = Month::first($month); $day <= Month::last($month); $day = Clock::addDays($day, 1)) {
+                    $own[$day] = self::day($employee, $day, $facts, $shifts, $settings);
                 }
+                $days += self::daysOff($own, $count);
             }
             $result[$id] = array_filter($days, static fn (string $day): bool => $day >= $from && $day <= $to,
                 ARRAY_FILTER_USE_KEY);
@@ -234,8 +237,7 @@ final class Days
         if ($day < $employee['joined_on'] || ($employee['left_on'] !== null && $day > $employee['left_on'])) {
             return $result;
         }
-        $result['is_off'] = array_key_exists($day, $facts['roster']) ? $facts['roster'][$day] === null
-            : $employee['weekly_offs'] > 0 && (int) (new \DateTimeImmutable($day))->format('w') === $employee['week_off'];
+        $result['is_off'] = isset($facts['off'][$day]);
         $result['shift'] = $shifts[$facts['roster'][$day] ?? $employee['shift_id'] ?? 0] ?? null;
         $correction = $result['correction'];
         $fixedStatus = $correction && $correction['status'] !== 'TIMES' ? $correction['status'] : '';
@@ -346,37 +348,72 @@ final class Days
     }
 
     /**
-     * Weekly days off. Those without a fixed day are the first absences of a week.
-     * Somebody who was absent on all other days of the week does not get a day off paid.
+     * How many days off somebody has in a month: the number of the employee, or as many as the month has Sundays.
+     * Somebody who joins or leaves during the month gets the Sundays, or the share of the number, of that time.
      */
-    private static function daysOff(array $employee, array $week): array
+    public static function monthlyOffs(array $employee, string $month): int
     {
-        $came = false;
-        $open = $employee['weekly_offs'];
-        $absent = [];
-        foreach ($week as $day => $result) {
-            $came = $came || $result['worked'] || $result['leave'] || in_array($result['status'], ['MP', 'IN'], true);
-            $open -= $result['is_off'] || $result['status'] === 'WO' ? 1 : 0;
-            if ($result['status'] === 'A' && !$result['correction']) {
-                $absent[] = $day;
+        $from = max(Month::first($month), $employee['joined_on']);
+        $to = min(Month::last($month), $employee['left_on'] ?? Month::last($month));
+        $employed = $sundays = 0;
+        for ($day = $from; $day <= $to; $day = Clock::addDays($day, 1)) {
+            $employed++;
+            $sundays += self::weekDay($day) === 0 ? 1 : 0;
+        }
+        return $employee['monthly_offs'] === null ? $sundays
+            : (int) round($employee['monthly_offs'] * $employed / Month::days($month));
+    }
+
+    private static function weekDay(string $day): int
+    {
+        return (int) (new \DateTimeImmutable($day))->format('w');
+    }
+
+    /**
+     * The planned days off of a month, from the roster and the fixed day of the week, but not more than $count.
+     * A holiday is paid anyway, so it does not use up a day off. Those that an admin has entered do.
+     *
+     * @return array<string, true>
+     */
+    private static function plannedOffs(array $employee, string $month, array $facts, int $count): array
+    {
+        $planned = [];
+        for ($day = Month::first($month); $day <= Month::last($month); $day = Clock::addDays($day, 1)) {
+            if ($day < $employee['joined_on'] || ($employee['left_on'] !== null && $day > $employee['left_on'])) {
+                continue;
+            }
+            $entered = $facts['corrections'][$day]['status'] ?? '';
+            $isOff = array_key_exists($day, $facts['roster']) ? $facts['roster'][$day] === null
+                : self::weekDay($day) === $employee['week_off'];
+            if ($entered === 'WO') {
+                $count--;
+            } elseif ($isOff && $entered !== 'A' && !isset($facts['holidays'][$day])) {
+                $planned[$day] = true;
             }
         }
-        // The fixed day is one of the days off, even when its week starts or ends outside the employment.
-        if ($employee['week_off'] !== self::ANY_WEEK_DAY) {
-            $open = min($open, $employee['weekly_offs'] - 1);
-        }
-        if ($came) {
-            foreach (array_slice($absent, 0, max(0, $open)) as $day) {
-                $week[$day] = ['status' => 'WO', 'paid' => 2] + $week[$day];
+        return array_slice($planned, 0, max(0, $count), true);
+    }
+
+    /**
+     * Days off that were not planned are the first absences of the month.
+     * Somebody who was absent all the time does not get a day off paid.
+     */
+    private static function daysOff(array $month, int $count): array
+    {
+        $absent = array_keys(array_filter($month, static fn (array $day): bool => $day['status'] === 'A' && !$day['correction']));
+        if (array_filter($month, self::isAttendance(...))) {
+            $used = count(array_filter($month, static fn (array $day): bool => in_array($day['status'], ['WO', 'WP'], true)));
+            foreach (array_slice($absent, 0, max(0, $count - $used)) as $day) {
+                $month[$day] = ['status' => 'WO', 'paid' => 2] + $month[$day];
             }
         } elseif ($absent) {
-            foreach ($week as $day => $result) {
-                if ($result['status'] === 'WO' && !$result['correction']) {
-                    $week[$day] = ['status' => 'A', 'paid' => 0] + $result;
+            foreach ($month as $day => $result) {
+                if ($result['status'] === 'WO' && $day < Clock::today()) {
+                    $month[$day] = ['status' => 'A', 'paid' => 0] + $result;
                 }
             }
         }
-        return $week;
+        return $month;
     }
 
     /** Adds up the days of one employee. All days are in halves, times in minutes. */
@@ -403,25 +440,29 @@ final class Days
 
     /**
      * Adds up a month of many employees, with the days off and the leave that an admin has entered as numbers.
+     * Without an entered number, everybody who came has the monthly days off of the employee.
      *
      * The paid days are the sum of worked days, days off, holidays and leave, but not more than the days of the month.
      * That is how the salary sheet of the hospital counts: work on a day off or a holiday replaces an absence.
      *
      * @param array<int, array<string, array>> $days result of between() for the whole month
-     * @return array<int, array> employee id => totals; "counted_off" are the days off without the entered number, and
+     * @return array<int, array> employee id => totals; "counted_off" are the days off in the list of days, and
      *     "has_attendance" is false for somebody who has no punch, no leave and no entry of an admin in the month
      */
     public static function monthTotals(Db $db, string $month, array $days, array $settings): array
     {
         $numbers = MonthNumbers::ofMonth($db, $month);
+        $employees = array_column($db->all('SELECT id, joined_on, left_on, monthly_offs FROM employees'), null, 'id');
         $totals = [];
         foreach ($days as $id => $own) {
             $total = self::totals($own, $settings);
             $off = $numbers[$id]['days_off'] ?? null;
             $leave = $numbers[$id]['undated_leave'] ?? 0;
+            $came = array_filter($own, self::isAttendance(...)) !== [];
             $total += ['counted_off' => $total['off'], 'entered_off' => $off,
-                'has_attendance' => $leave > 0 || array_filter($own, self::isAttendance(...)) !== []];
-            $total['off'] = $off ?? $total['off'];
+                'has_attendance' => $leave > 0 || $came];
+            $total['off'] = $off ?? ($came
+                ? max($total['off'], 2 * self::monthlyOffs($employees[$id], $month)) : $total['off']);
             $total['leave'] += $leave;
             $before = $total['paid'] + $total['late_cut'];
             $limit = 2 * count(array_filter($own, static fn (array $day): bool => $day['status'] !== ''));

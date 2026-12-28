@@ -1,5 +1,6 @@
 <?php
 use Attendance\Month;
+use Attendance\Services\Days;
 use Attendance\Services\Employees;
 use Attendance\Services\MasterData;
 use Attendance\Services\Shifts;
@@ -7,6 +8,7 @@ use Attendance\Branches;
 use MedCare\Units;
 use Portal\Request;
 $isNew = $id === null;
+$sundays = Days::monthlyOffs(['joined_on' => '', 'left_on' => null, 'monthly_offs' => null], Month::current());
 ?>
 <div class="page-head"><h1><?= $isNew ? 'New employee' : e($employee['name']) ?></h1>
   <?php if (!$isNew): ?><div class="d-flex gap-2"><a class="btn btn-outline-primary" href="<?= hr_url("/admin/master/$id") ?>">Profile and documents</a>
@@ -30,7 +32,7 @@ $isNew = $id === null;
         <?php foreach ($shifts as $key => $shift): if (!$shift['active'] && (string) $key !== (string) $employee['shift_id']) { continue; } ?>
         <option value="<?= $key ?>" data-department="<?= $shift['department_id'] ?>"<?= selected((string) $key === (string) $employee['shift_id']) ?>><?= e($shift['department'] . ': ' . Shifts::label($shift)) ?></option><?php endforeach ?></select></div>
     <?= choice('week_off', 'Weekly day off', Employees::WEEK_OFF, $employee['week_off']) ?>
-    <?= field('weekly_offs', 'Number of days off per week', $employee['weekly_offs'], ['type' => 'number', 'min' => 0, 'max' => 6, 'required' => true, 'help' => 'Usually 1. For one month only, enter the number in the salary table.']) ?>
+    <?= field('monthly_offs', 'Monthly off (days)', $employee['monthly_offs'], ['type' => 'number', 'min' => 0, 'max' => 31, 'placeholder' => $sundays, 'help' => "Empty: as many as the month has Sundays, $sundays in " . Month::name(Month::current()) . '. A number, such as 2, counts in every month. For one month only, use the salary table.']) ?>
     <?= field('joined_on', 'Joining date', $employee['joined_on'], ['type' => 'date', 'required' => true]) ?>
     <?php if (!$isNew): ?><?= field('left_on', 'Last working day', $employee['left_on'], ['type' => 'date', 'help' => 'Only when the employee leaves']) ?><?php endif ?>
     <?= field('payroll_status', 'Payroll status', $employee['payroll_status'], ['maxlength' => MasterData::LENGTHS['payroll_status']]) ?>

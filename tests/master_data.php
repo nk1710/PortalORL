@@ -58,15 +58,20 @@ use MedCare\ValidationError;
     $total = static fn (int $id): array => Days::monthTotals($db, '2026-03',
         Days::between($db, '2026-03-01', '2026-03-31', $id), Settings::all($db))[$id];
     foreach ([0 => 'Sunday', Days::ANY_WEEK_DAY => 'any day'] as $weekOff => $name) {
-        $paid = static function (int $number) use ($db, $hr, $first, $weekOff, $total): int {
-            Employees::update($db, $hr, $first, ['weekly_offs' => $number, 'week_off' => $weekOff]);
-            return $total($first)['paid'];
+        $offs = static function (?int $number) use ($db, $hr, $first, $weekOff, $total): array {
+            Employees::update($db, $hr, $first, ['monthly_offs' => $number, 'week_off' => $weekOff]);
+            $month = $total($first);
+            return [$month['off'], $month['counted_off'], $month['paid']];
         };
-        // 1 March ends a week without work, so it is not paid.
-        $check("none, one and two days off per week, $name", [44, 52, 60], [$paid(0), $paid(2) - 8, $paid(2)]);
-        $check("one day off per week, $name", 52, $paid(1));
+        $check("monthly off: the 5 Sundays, none, 2, 4 and 12, $name",
+            [[10, 10, 54], [0, 0, 44], [4, 4, 48], [8, 8, 52], [24, 18, 62]], array_map($offs, [null, 0, 2, 4, 12]));
     }
-    Employees::update($db, $hr, $first, ['weekly_offs' => 1, 'week_off' => 0]);
+    Employees::update($db, $hr, $first, ['monthly_offs' => null, 'week_off' => 0]);
+    $person = static fn (?int $number, string $joined = '2025-01-10', ?string $left = null): array
+        => ['monthly_offs' => $number, 'joined_on' => $joined, 'left_on' => $left];
+    $check('monthly off of December 2026, of somebody who joined on the 14th, and of somebody who left on the 5th', [4, 2, 2, 0],
+        [Days::monthlyOffs($person(null), '2026-12'), Days::monthlyOffs($person(null, '2026-12-14'), '2026-12'),
+            Days::monthlyOffs($person(4, '2026-12-14'), '2026-12'), Days::monthlyOffs($person(null, left: '2026-12-05'), '2026-12')]);
     $enter = static function (?int $off, ?int $leave = null) use ($db, $hr, $first, $total): array {
         MonthNumbers::set($db, $hr, $first, '2026-03', ['days_off' => $off, 'undated_leave' => $leave]);
         return array_intersect_key($total($first), ['off' => 1, 'leave' => 1, 'absent' => 1, 'paid' => 1, 'extra_halves' => 1]);
@@ -76,10 +81,10 @@ use MedCare\ValidationError;
     $check('six days off instead of four', $numbers(56, 0, 6, 12), $enter(12));
     $check('no days off in a month', $numbers(44, 0, 18, 0), $enter(0));
     $check('more days than the month are not paid', $numbers(62, 0, 0, 20), $enter(20));
-    $check('leave without dates is paid', $numbers(54, 2, 8, 8), $enter(null, 2));
+    $check('leave without dates is paid', $numbers(56, 2, 6, 10), $enter(null, 2));
     Corrections::set($db, $hr, $first, '2026-03-08', 'P', null, null, 'Test');
     $check('work on a day off replaces an absence first', [$numbers(56, 0, 6, 10), $numbers(62, 0, 0, 18, 2)], [$enter(10), $enter(18)]);
-    $check('without the numbers the attendance counts again', $numbers(54, 0, 8, 8), $enter(null));
+    $check('without the numbers the monthly off counts again', $numbers(56, 0, 6, 10), $enter(null));
     $check('empty numbers are not stored', 0, (int) $db->value('SELECT COUNT(*) FROM month_numbers WHERE employee_id = ?', [$first]));
     foreach (['too many' => ['2026-03', 64], 'negative' => ['2026-03', -1], 'before joining' => ['2024-12', 8]] as $name => [$month, $off]) {
         $check("days off are refused: $name", ValidationError::class,
@@ -93,7 +98,7 @@ use MedCare\ValidationError;
     $table = static fn (?int $off): array => Payroll::saveTable($db, $hr, '2026-03', [], [$first => $off, $second => $off, 9999 => 2]);
     $check('days that are the sum of the sheet follow the days off, others stay', [['Person W2'], 56, 50],
         [$table(10), $slips()[$first]['paid_halves'], $slips()[$second]['paid_halves']]);
-    $check('and follow them back to the counted days', [54, 8], (static function () use ($table, $slips, $first): array {
+    $check('and follow them back to the monthly off', [56, 10], (static function () use ($table, $slips, $first): array {
         $table(null);
         return [$slips()[$first]['paid_halves'], $slips()[$first]['details']['days']['off']];
     })());
@@ -102,9 +107,9 @@ use MedCare\ValidationError;
         $id = array_search('Employee ID', $sheet->headers, true);
         return array_combine($sheet->headers, array_values(array_filter($sheet->rows, static fn (array $row): bool => $row[$id] === $code))[0]);
     };
-    $check('days of the salary register', ['31', '20', '4', '0', '1', '2', '4', '27'], array_map(strval(...),
+    $check('days of the salary register', ['31', '20', '5', '0', '1', '2', '3', '28'], array_map(strval(...),
         array_values(array_slice($row('salary', 'W1'), 5, 8))));
-    $check('working days of the salary sheet', '27', (string) $row('sheet', 'W1')['WORKING DAY']);
+    $check('working days of the salary sheet', '26', (string) $row('sheet', 'W1')['WORKING DAY']);
     $check('holidays of a month', ['Holidays in March 2026: none', 'Holidays in January 2026: 26-Jan-2026 Republic Day'],
         [Files::holidayText($db, '2026-03'), Files::holidayText($db, '2026-01', 'palwal')]);
 
@@ -136,7 +141,7 @@ use MedCare\ValidationError;
         static fn (array $month): array => [$month['has'], $month['taken']], array_slice($row['months'], 0, 5)));
     $check('only balances that differ from the rules are entered', [false, false, false, true, false],
         array_column(array_slice($row['months'], 0, 5), 'is_entered'));
-    $check('the leave of the register is paid in the salary', [56, 4],
+    $check('the leave of the register is paid in the salary', [58, 4],
         [$slips()[$first]['paid_halves'], $slips()[$first]['details']['days']['leave']]);
     $before = LeaveRegister::year($db, 2026);
     $export = Files::leaveRegister(2026, $before);

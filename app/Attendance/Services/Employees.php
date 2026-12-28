@@ -25,7 +25,7 @@ final class Employees
     public const GENDERS = ['' => 'Not entered', 'Female' => 'Female', 'Male' => 'Male', 'Other' => 'Other'];
     /** Values of a new employee */
     public const BLANK = ['code' => '', 'device_code' => '', 'name' => '', 'branch' => '', 'department_id' => 0,
-        'designation' => '', 'shift_id' => null, 'week_off' => Days::ANY_WEEK_DAY, 'weekly_offs' => 1, 'joined_on' => '',
+        'designation' => '', 'shift_id' => null, 'week_off' => Days::ANY_WEEK_DAY, 'monthly_offs' => null, 'joined_on' => '',
         'left_on' => null, 'payroll_status' => '', 'gender' => '', 'born_on' => null, 'father_name' => '',
         'spouse_name' => '', 'phone' => '', 'email' => '', 'permanent_address' => '', 'permanent_pin' => '',
         'current_address' => '', 'current_pin' => '', 'pan' => '', 'aadhaar' => '', 'has_pf' => 1, 'has_esi' => 1,
@@ -95,17 +95,10 @@ final class Employees
         return Sheet::simplify($short) ?: mb_strtolower(Validation::squash($short));
     }
 
-    /** "Tuesday", or how many days of a week are off when it is not one fixed day. */
-    public static function weekOffLabel(array $employee): string
+    /** "4 in a month", or that it follows the Sundays. */
+    public static function monthlyOffLabel(array $employee): string
     {
-        $count = $employee['weekly_offs'];
-        $isAny = $employee['week_off'] === Days::ANY_WEEK_DAY;
-        return match (true) {
-            $count === 0 => 'No weekly day off',
-            $count === 1 => self::WEEK_OFF[$employee['week_off']],
-            $isAny => "Any $count days of the week",
-            default => self::WEEK_OFF[$employee['week_off']] . ' and ' . ($count - 1) . ' more day(s) of the week',
-        };
+        return $employee['monthly_offs'] === null ? 'As many as the month has Sundays' : "{$employee['monthly_offs']} in a month";
     }
 
     /** The next free number behind the usual letters, such as ORL014. */

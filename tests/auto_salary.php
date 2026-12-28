@@ -61,8 +61,8 @@ use MedCare\ValidationError;
     $days = Days::between($db, '2026-09-01', '2026-09-30', $full)[$full];
     $check('a forgotten punch stays visible and counts', ['MP', 2, 'P', 2],
         [$days['2026-09-08']['status'], $days['2026-09-08']['paid'], $days['2026-09-09']['status'], $days['2026-09-09']['paid']]);
-    // The Sunday of the week in which S2 left still counts, but that of the week after it does not.
-    $check('paid days and salary', [[60, 3_000_000], [32, 800_000], [60, 3_000_000]], array_map(
+    // S2 has 13 days of work and the 4 days off of the month.
+    $check('paid days and salary', [[60, 3_000_000], [34, 850_000], [60, 3_000_000]], array_map(
         static fn (array $slip): array => [$slip['paid_halves'], $slip['net']], array_values($slips())));
     Settings::save($db, $hr, ['count_days' => 'TIME']);
     $check('the time can count instead', ['MP', 0, 'A', 0], (static function () use ($db, $full): array {
@@ -96,7 +96,7 @@ use MedCare\ValidationError;
     $before = $slips();
     Payroll::adjust($db, $hr, $before[$some]['id'], ['addition' => 10_000, 'addition_note' => 'Bonus', 'deduction' => 0, 'deduction_note' => '']);
     Payroll::calculate($db, $hr, '2026-09');
-    $check('payslips keep their id and what was entered', [array_column($before, 'id'), 860_000],
+    $check('payslips keep their id and what was entered', [array_column($before, 'id'), 910_000],
         [array_column($slips(), 'id'), $slips()[$some]['net']]);
 
     // The salary table: monthly salary, paid days, and somebody without attendance
@@ -109,7 +109,7 @@ use MedCare\ValidationError;
         [$salary($full, '2026-08'), $salary($full, '2026-09'), $salary($full, '2027-05'), $slips()[$full]['net']]);
     $check('the same amount is not a new salary', 1, count(Employees::salaries($db, $some)));
     $table([$unpaid => 1_200_000]);
-    $check('a missing salary can be entered in the table', [true, 80_000], [isset($slips()[$unpaid]), $slips()[$unpaid]['net']]);
+    $check('a missing salary can be entered in the table', [true, 200_000], [isset($slips()[$unpaid]), $slips()[$unpaid]['net']]);
     $table([], [$absent => 20]);
     $check('paid days make a payslip without attendance', [20, 800_000], [$slips()[$absent]['paid_halves'], $slips()[$absent]['net']]);
     $table([], [$absent => null]);
@@ -120,7 +120,7 @@ use MedCare\ValidationError;
     })());
     $check('paid days of an admin stay when the days off change', [['Person S2'], 50],
         [$table([], [$some => 50], [$some => 6]), $slips()[$some]['paid_halves']]);
-    $check('without paid days the attendance counts again', [[], 34], [$table([], [$some => null], [$some => null]), $slips()[$some]['paid_halves']]);
+    $check('without paid days the attendance counts again', [[], 36], [$table([], [$some => null], [$some => null]), $slips()[$some]['paid_halves']]);
     foreach (['too many' => 61, 'negative' => -1] as $name => $halves) {
         $check("paid days are refused: $name", [ValidationError::class, 3_500_000], [$error(static fn ()
             => $table([$full => 4_000_000], [$full => $halves])), $salary($full, '2026-09')['gross']]);
