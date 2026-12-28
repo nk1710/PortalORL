@@ -62,6 +62,8 @@ use MedCare\ValidationError;
     $password = Accounts::resetEmployee($db, $hr, Employees::get($db, $accountant));
     $check('employee login', [$accountant, null], [Accounts::checkEmployee($db, 'orl001', $password),
         Accounts::checkEmployee($db, 'ORL002', $password)]);
+    $check('first names', ['rahul', 'irfan', 'sharma', 'asha', 'om'], array_map(Employees::firstName(...),
+        ['Mr. Rahul Singh', 'Md. Irfan', 'Dr A. K. Sharma', 'ASHA', 'Om']));
     $check('an employee without a login cannot log in', null, Accounts::checkEmployee($db, 'ORL002', ''));
 
     // Punches into duties
@@ -264,7 +266,7 @@ use MedCare\ValidationError;
         'holidays' => static fn () => Holidays::delete($db, $hr, 1),
         'salary' => static fn () => Employees::setSalary($db, $hr, $accountant, '2026-01', 100, null),
         'calculation' => static fn () => Payroll::calculate($db, $hr, '2026-01'),
-        'punches' => static fn () => Punches::undo($db, $hr, 1),
+        'punches' => static fn () => Punches::undo($db, $hr, (int) $db->value('SELECT MIN(id) FROM punch_imports WHERE is_mobile = 0')),
     ] as $name => $change) {
         $check("a final month is closed for $name", ValidationError::class, $error($change));
     }
@@ -423,7 +425,7 @@ use MedCare\ValidationError;
         $error(static fn () => Accounts::updateAdmin($db, $hr, 1, false, '')));
     Employees::update($db, $hr, $nurse, ['bank_account' => '123456789012']);
     $check('bank account and passwords are not in the audit log', 0, (int) $db->value(
-        "SELECT COUNT(*) FROM audit_log WHERE new_value LIKE '%123456789012%' OR new_value LIKE ?", ["%$password%"]));
+        "SELECT COUNT(*) FROM audit_log WHERE new_value LIKE '%123456789012%' OR new_value LIKE '%\$2y\$%'"));
     AttendanceStore::backUpDaily($db);
     $backup = glob("$folder/attendance/backups/*-daily.db");
     $copy = new Db($backup[0]);

@@ -265,11 +265,18 @@ final class Punches
         return $times;
     }
 
+    /** The last imported punch from one day until before another, or null. Punches of the phone are left out. */
+    public static function lastOfMachine(Db $db, string $from, string $before): ?string
+    {
+        return $db->value('SELECT MAX(at) FROM punches WHERE at >= ? AND at < ? '
+            . 'AND import_id NOT IN (SELECT id FROM punch_imports WHERE is_mobile = 1)', [$from, $before]);
+    }
+
     /** @return list<array> the last imports with the number and the period of their punches */
     public static function imports(Db $db): array
     {
         return $db->all('SELECT i.*, COUNT(p.at) AS punches, MIN(p.at) AS first, MAX(p.at) AS last FROM punch_imports i '
-            . 'LEFT JOIN punches p ON p.import_id = i.id GROUP BY i.id ORDER BY i.id DESC LIMIT 20');
+            . 'LEFT JOIN punches p ON p.import_id = i.id WHERE i.is_mobile = 0 GROUP BY i.id ORDER BY i.id DESC LIMIT 20');
     }
 
     /** Removes the punches that one file has added. @return list<string> their months */
@@ -277,7 +284,7 @@ final class Punches
     {
         return $db->transaction(static function () use ($db, $actor, $id): array {
             $import = $db->row('SELECT i.*, MIN(p.at) AS first, MAX(p.at) AS last FROM punch_imports i '
-                . 'LEFT JOIN punches p ON p.import_id = i.id WHERE i.id = ? GROUP BY i.id', [$id])
+                . 'LEFT JOIN punches p ON p.import_id = i.id WHERE i.id = ? AND i.is_mobile = 0 GROUP BY i.id', [$id])
                 ?? throw new NotFoundError('This import no longer exists.');
             if ($import['first'] !== null) {
                 Payroll::requireOpen($db, substr($import['first'], 0, 10), substr($import['last'], 0, 10));

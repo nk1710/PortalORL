@@ -95,6 +95,15 @@ final class Employees
         return Sheet::simplify($short) ?: mb_strtolower(Validation::squash($short));
     }
 
+    /** The first name in small letters: "rahul" for "Mr. Rahul Singh". Initials, "Dr" and "Md" are left out. */
+    public static function firstName(string $name): string
+    {
+        $words = preg_split('/[^\p{L}\p{M}]+/u', mb_strtolower($name), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        $words = array_values(array_diff($words, ['mr', 'mrs', 'ms', 'miss', 'smt', 'shri', 'dr']));
+        $long = array_values(array_filter($words, static fn (string $word): bool => mb_strlen($word) > 2));
+        return $long[0] ?? $words[0] ?? 'employee';
+    }
+
     /** "4 in a month", or that it follows the Sundays. */
     public static function monthlyOffLabel(array $employee): string
     {

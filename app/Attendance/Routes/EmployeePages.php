@@ -170,8 +170,8 @@ final class EmployeePages
         return Web::run(static function () use ($db, $id): string {
             $employee = Employees::get($db, $id);
             $password = Accounts::resetEmployee($db, Web::actor(), $employee);
-            return "Login of {$employee['name']}: employee ID {$employee['code']}, first password $password. "
-                . 'Please write it down now, it is shown only once. It has to be changed at the first login.';
+            return "Login of {$employee['name']}: name, mobile number or employee ID {$employee['code']}, first password $password. "
+                . 'It has to be changed at the first login.';
         }, '', "/admin/employees/$id");
     }
 
@@ -180,7 +180,7 @@ final class EmployeePages
     {
         $logins = [];
         foreach (self::withoutLogin($db) as $employee) {
-            $logins[] = [$employee['code'], $employee['name'], Accounts::resetEmployee($db, Web::actor(), $employee)];
+            $logins[] = [$employee['code'], $employee['name'], $employee['phone'], Accounts::resetEmployee($db, Web::actor(), $employee)];
         }
         if (!$logins) {
             Shared::flash('Everybody has a login already.', 'info');

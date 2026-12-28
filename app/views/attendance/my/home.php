@@ -7,7 +7,8 @@ $today = $week[Clock::today()] ?? null;
 <div class="page-head">
   <div><h1>Welcome, <?= e($employee['name']) ?></h1>
     <span class="text-secondary"><?= e(implode(' · ', array_filter([$employee['code'], $employee['designation'], $employee['department']]))) ?></span></div>
-  <div class="d-flex gap-2"><a class="btn btn-primary" href="<?= hr_url('/my/leave') ?>">Apply for leave</a>
+  <div class="d-flex gap-2 flex-wrap"><a class="btn btn-primary" href="<?= hr_url('/my/mark') ?>">Mark attendance</a>
+    <a class="btn btn-outline-primary" href="<?= hr_url('/my/leave') ?>">Apply for leave</a>
     <a class="btn btn-outline-primary" href="<?= hr_url('/my/regularize') ?>">Regularize</a></div>
 </div>
 <div class="row g-3 mb-3">

@@ -375,14 +375,14 @@ final class Payroll
     {
         $warnings = [];
         $slips = self::slips($db, $month);
-        $lastPunch = self::lastPunch($db, $month);
+        $lastPunch = Punches::lastOfMachine($db, Month::first($month), Month::first(Month::add($month, 1)));
         $count = static fn (callable $test): int => count(array_filter($slips, $test));
         if (Settings::all($db)['count_days'] === 'TIME'
                 && $missing = $count(static fn (array $slip): bool => $slip['details']['days']['missing'] > 0)) {
             $warnings[] = "$missing employee(s) have days with only one punch. These days count as absent until they are corrected.";
         }
         if ($lastPunch !== null && $lastPunch < Month::last($month) && Clock::today() > Month::last($month)) {
-            $warnings[] = 'The last punch of this month is from ' . Clock::displayDate($lastPunch)
+            $warnings[] = 'The last punch of the machine in this month is from ' . Clock::displayDate($lastPunch)
                 . '. Please check that the punches of the whole month are imported.';
         }
         if ($empty = $count(static fn (array $slip): bool => $slip['paid_halves'] === 0)) {
@@ -397,6 +397,11 @@ final class Payroll
             [...$range, ...$range]);
         if ($open) {
             $warnings[] = "$open request(s) of this month are not decided yet.";
+        }
+        $remote = (int) $db->value("SELECT COUNT(*) FROM mobile_punches WHERE status = 'PENDING' AND at >= ? AND at < ?",
+            [Month::first($month), Month::first(Month::add($month, 1))]);
+        if ($remote) {
+            $warnings[] = "$remote remote punch(es) of this month wait for approval. They do not count yet.";
         }
         if (self::isOutdated($db, $month)) {
             $warnings[] = 'Attendance, employees or settings were changed after the last calculation. Please calculate again.';

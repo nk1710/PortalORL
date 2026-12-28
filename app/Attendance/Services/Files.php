@@ -217,10 +217,22 @@ final class Files
             'Staff nurse', '01/04/2026', '21000', '10500', 'Tuesday', '', 'yes', 'yes', '', '', '', '', '4.5']]);
     }
 
-    /** @param list<array{string, string, string}> $logins ID, name and first password */
+    /** @param list<array> $punches result of MobilePunches::all() */
+    public static function mobilePunches(array $punches): string
+    {
+        return self::sheet('Phone attendance', [['Employee ID', 'text'], ['Name', 'text'], ['Department', 'text'], ['Date', 'date'],
+            ['Time', 'text'], ['In/Out', 'text'], ['Place', 'text'], ['Distance (m)', 'number'], ['Accuracy (m)', 'number'],
+            ['Status', 'text'], ['Decided by', 'text'], ['Note', 'text'], ['Latitude', 'text'], ['Longitude', 'text']],
+            array_map(static fn (array $punch): array => [$punch['code'], $punch['name'], $punch['department'],
+                substr($punch['at'], 0, 10), substr($punch['at'], 11), MobilePunches::KINDS[$punch['kind']],
+                MobilePunches::PLACES[$punch['place']], $punch['distance'], $punch['accuracy'], ucfirst(strtolower($punch['status'])),
+                $punch['decided_by'], $punch['note'], (string) $punch['latitude'], (string) $punch['longitude']], $punches));
+    }
+
+    /** @param list<array{string, string, string, string}> $logins ID, name, mobile number and first password */
     public static function logins(array $logins): string
     {
-        return self::sheet('Employee logins', [['Employee ID', 'text'], ['Name', 'text'], ['First password', 'text']], $logins);
+        return self::sheet('Employee logins', [['Employee ID', 'text'], ['Name', 'text'], ['Mobile', 'text'], ['First password', 'text']], $logins);
     }
 
     // --- Payslip ----------------------------------------------------------------------

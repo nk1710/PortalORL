@@ -6,6 +6,7 @@ use Attendance\Web;
 $navigation = Web::isAdmin() ? [
     ['Dashboard', '/admin', '^/admin$'],
     ['Attendance', '/admin/attendance', '^/admin/attendance'],
+    ['Phone attendance', '/admin/punches', '^/admin/punches'],
     ['Requests', '/admin/requests', '^/admin/requests'],
     ['Leave register', '/admin/leave', '^/admin/leave'],
     ['Import punches', '/admin/import', '^/admin/import'],
@@ -20,6 +21,7 @@ $navigation = Web::isAdmin() ? [
     ['Audit log', '/admin/audit', '^/admin/audit'],
 ] : [
     ['Home', '/my', '^/my$'],
+    ['Mark attendance', '/my/mark', '^/my/mark'],
     ['My attendance', '/my/attendance', '^/my/attendance'],
     ['Regularize', '/my/regularize', '^/my/regularize'],
     ['Leave', '/my/leave', '^/my/leave'],

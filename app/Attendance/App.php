@@ -10,6 +10,7 @@ use Attendance\Routes\Login;
 use Attendance\Routes\MasterPages;
 use Attendance\Routes\MyPages;
 use Attendance\Routes\PayrollPages;
+use Attendance\Routes\PunchPages;
 use Attendance\Routes\SettingsPages;
 use Attendance\Services\Accounts;
 use MedCare\AppError;
@@ -37,6 +38,7 @@ final class App
         ['POST', '/logout', self::PUBLIC, [Login::class, 'logOut']],
 
         ['GET', '/my', Web::EMPLOYEE, [MyPages::class, 'home']],
+        ['GET POST', '/my/mark', Web::EMPLOYEE, [PunchPages::class, 'mark']],
         ['GET', '/my/attendance', Web::EMPLOYEE, [MyPages::class, 'attendance']],
         ['GET POST', '/my/regularize', Web::EMPLOYEE, [MyPages::class, 'regularize']],
         ['POST', '/my/regularize/{id}/cancel', Web::EMPLOYEE, [MyPages::class, 'cancelRegularization']],
@@ -54,6 +56,9 @@ final class App
         ['GET', '/admin/attendance/{id}', Web::ADMIN, [AttendancePages::class, 'employee']],
         ['POST', '/admin/attendance/{id}/correct', Web::ADMIN, [AttendancePages::class, 'correct']],
         ['POST', '/admin/attendance/{id}/home', Web::ADMIN, [AttendancePages::class, 'homeMonth']],
+        ['GET', '/admin/punches', Web::ADMIN, [PunchPages::class, 'index']],
+        ['GET', '/admin/punches/export', Web::ADMIN, [PunchPages::class, 'export']],
+        ['POST', '/admin/punches/decide', Web::ADMIN, [PunchPages::class, 'decide']],
         ['GET POST', '/admin/import', Web::ADMIN, [AttendancePages::class, 'import']],
         ['POST', '/admin/import/{id}/undo', Web::ADMIN, [AttendancePages::class, 'undoImport']],
         ['GET POST', '/admin/roster', Web::ADMIN, [AttendancePages::class, 'roster']],

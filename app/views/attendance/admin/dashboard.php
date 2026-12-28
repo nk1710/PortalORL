@@ -41,6 +41,7 @@ $waiting = count($leaves) + count($corrections);
     <div class="panel">
       <h2>To do</h2>
       <ul class="mb-0">
+        <?php if ($remote): ?><li><strong><?= $remote ?> remote punch(es)</strong> wait for approval. <a href="<?= hr_url('/admin/punches') ?>">Phone attendance</a></li><?php endif ?>
         <li><?= $lastPunch ? 'Punches are imported until <strong>' . e(Clock::displayDatetime($lastPunch)) . '</strong>.' : 'No punches are imported yet.' ?> <a href="<?= hr_url('/admin/import') ?>">Import</a></li>
         <?php if ($withoutDevice): ?><li><?= $withoutDevice ?> employee(s) have no biometric ID. <a href="<?= hr_url('/admin/employees') ?>">Employees</a></li><?php endif ?>
         <?php if ($withoutLogin): ?><li><?= $withoutLogin ?> employee(s) have no login. <a href="<?= hr_url('/admin/employees') ?>">Employees</a></li><?php endif ?>
