@@ -58,7 +58,7 @@ final class Login
 
     public static function employee(Db $db): Response
     {
-        return self::logIn($db, Web::EMPLOYEE, Accounts::checkEmployee(...), '/my', 'Wrong employee ID or password.');
+        return self::logIn($db, Web::EMPLOYEE, Accounts::checkEmployee(...), '/my', 'Wrong name, mobile number or password.');
     }
 
     private static function logIn(Db $db, string $kind, callable $check, string $home, string $wrong): Response

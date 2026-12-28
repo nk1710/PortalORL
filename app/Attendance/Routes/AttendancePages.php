@@ -10,6 +10,7 @@ use Attendance\Services\Employees;
 use Attendance\Services\Files;
 use Attendance\Services\Holidays;
 use Attendance\Services\Leaves;
+use Attendance\Services\MobilePunches;
 use Attendance\Services\Payroll;
 use Attendance\Services\Punches;
 use Attendance\Services\Settings;
@@ -71,7 +72,7 @@ final class AttendancePages
             'employees' => count($employees), 'today' => $today, 'yesterday' => $yesterday,
             'counts' => [$today => $count($today), $yesterday => $count($yesterday)],
             'leaves' => Leaves::all($db, null, 'PENDING'), 'corrections' => Corrections::all($db, null, 'PENDING'),
-            'lastPunch' => $db->value('SELECT MAX(at) FROM punches'),
+            'remote' => MobilePunches::waiting($db), 'lastPunch' => Punches::lastOfMachine($db, '2000-01-01', Clock::addDays($today, 2)),
             'withoutLogin' => count(array_filter($employees, static fn (array $row): bool => $row['password_hash'] === null)),
             'withoutDevice' => count(array_filter($employees, static fn (array $row): bool => $row['device_code'] === '')),
             'holidays' => array_slice(Holidays::between($db, $today, Clock::addDays($today, 60)), 0, 4),

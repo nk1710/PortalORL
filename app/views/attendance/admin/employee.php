@@ -18,7 +18,7 @@ $sundays = Days::monthlyOffs(['joined_on' => '', 'left_on' => null, 'monthly_off
   <h2>Person and work</h2>
   <div class="row g-3">
     <?= field('name', 'Name', $employee['name'], ['required' => true, 'maxlength' => 100]) ?>
-    <?= field('code', 'Employee ID', $employee['code'], ['required' => true, 'maxlength' => 20, 'help' => 'Also the user name for the employee portal']) ?>
+    <?= field('code', 'Employee ID', $employee['code'], ['required' => true, 'maxlength' => 20, 'help' => 'For the login, the name or the mobile number works too']) ?>
     <?= field('device_code', 'Biometric ID', $employee['device_code'], ['maxlength' => 30, 'help' => 'The number of the employee in the biometric machine']) ?>
     <?= choice('branch', 'Branch', ['' => 'Not entered'] + Branches::ALL, $employee['branch']) ?>
     <div class="col-md-4"><label class="form-label required" for="department_id">Department</label>

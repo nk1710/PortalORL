@@ -462,6 +462,7 @@ unset($palwal, $arjun, $arjunDb, $import);
 require __DIR__ . '/attendance.php';
 require __DIR__ . '/master_data.php';
 require __DIR__ . '/auto_salary.php';
+require __DIR__ . '/mobile_punches.php';
 $files = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($folder, FilesystemIterator::SKIP_DOTS),
     RecursiveIteratorIterator::CHILD_FIRST);
 foreach ($files as $file) {

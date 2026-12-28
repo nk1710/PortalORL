@@ -4,12 +4,14 @@ declare(strict_types=1);
 namespace Attendance\Services;
 
 use MedCare\Actor;
+use MedCare\BadValue;
 use MedCare\Clock;
 use MedCare\Db;
 use MedCare\NotFoundError;
 use MedCare\Services\Audit;
 use MedCare\Services\CentralAdmin;
 use MedCare\Services\Pin;
+use MedCare\Validation;
 use MedCare\ValidationError;
 
 /** Admins and employee logins. */
@@ -19,8 +21,6 @@ final class Accounts
     private const MAX_PASSWORD_BYTES = 72; // bcrypt ignores anything longer
     /** Checked when the user name is unknown, so both cases take the same time. */
     private const DUMMY_HASH = '$2y$12$41f1F8B4MSqBaq01yh5c1eqC9hmC/OBkha33PEdu1RQbDj1UWniq.';
-    /** Without letters and digits that look alike */
-    private const TEMPORARY_LETTERS = 'abcdefghjkmnpqrstuvwxyz23456789';
 
     private static function hash(string $password, string $repeated): string
     {
@@ -118,21 +118,45 @@ final class Accounts
         return self::matches($password, $admin['password_hash'] ?? null) ? $admin['id'] : null;
     }
 
-    /** @return int|null id of the employee */
-    public static function checkEmployee(Db $db, string $code, string $password): ?int
+    /**
+     * The user name is the employee ID, the mobile number, the name or the first name.
+     * When it and the password fit more than one person, nobody is logged in; the mobile number or the ID then helps.
+     *
+     * @return int|null id of the employee
+     */
+    public static function checkEmployee(Db $db, string $username, string $password): ?int
     {
-        $employee = $db->row('SELECT * FROM employees WHERE code = ? AND login_active = 1', [trim($code)]);
-        return self::matches($password, $employee['password_hash'] ?? null) ? $employee['id'] : null;
+        $rows = $db->all('SELECT id, code, name, phone, password_hash FROM employees WHERE login_active = 1 AND password_hash IS NOT NULL');
+        $username = trim($username);
+        try {
+            $phone = Validation::phone($username);
+        } catch (BadValue) {
+            $phone = null;
+        }
+        $name = Employees::nameKey($username);
+        $tests = [
+            static fn (array $row): bool => strcasecmp($row['code'], $username) === 0,
+            static fn (array $row): bool => $phone !== null && $row['phone'] === $phone,
+            static fn (array $row): bool => $name !== '' && Employees::nameKey($row['name']) === $name,
+            static fn (array $row): bool => $name !== '' && Employees::firstName($row['name']) === $name,
+        ];
+        foreach ($tests as $test) {
+            $found = array_filter($rows, $test);
+            if ($found) {
+                $fitting = array_values(array_filter($found,
+                    static fn (array $row): bool => self::matches($password, $row['password_hash'])));
+                return count($fitting) === 1 ? $fitting[0]['id'] : null;
+            }
+        }
+        self::matches($password, null);
+        return null;
     }
 
-    /** Sets a random password that the employee has to change at the first login, and returns it. */
+    /** Sets the first name as password, which the employee has to change at the first login, and returns it. */
     public static function resetEmployee(Db $db, Actor $actor, array $employee): string
     {
-        $password = '';
-        for ($i = 0; $i < 10; $i++) {
-            $password .= self::TEMPORARY_LETTERS[random_int(0, strlen(self::TEMPORARY_LETTERS) - 1)];
-        }
-        // It is random, so the faster hash is safe; this keeps the list of all new logins quick.
+        $password = Employees::firstName($employee['name']);
+        // It is no secret, so the faster hash is enough; this keeps the list of all new logins quick.
         $hash = password_hash($password, PASSWORD_BCRYPT, ['cost' => 10]);
         $db->transaction(static function () use ($db, $actor, $employee, $hash): void {
             $db->update('employees', $employee['id'], ['password_hash' => $hash, 'must_change_password' => 1]);

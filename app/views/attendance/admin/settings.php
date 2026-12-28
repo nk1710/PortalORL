@@ -27,6 +27,14 @@ $months = array_map(static fn (int $month): string => date('F', mktime(0, 0, 0, 
     <?= $number('full_day_percent', 'Full day from (% of the shift)', 'Only when the time decides. 75% of a 6 hour shift are 4:30 hours.') ?>
     <?= $number('half_day_percent', 'Half day from (% of the shift)', 'Only when the time decides. Less than this counts as absent.') ?>
   </div>
+  <h2 class="mt-4">Attendance on the phone</h2>
+  <div class="row g-3">
+    <?= field('office_name', 'Office', $value('office_name'), ['required' => true, 'maxlength' => 100, 'width' => 'col-md-8']) ?>
+    <?= $number('office_radius', 'Radius in metres', 'Closer than this is Office, everything else is Remote') ?>
+    <?= field('office_latitude', 'Latitude', $value('office_latitude'), ['required' => true, 'inputmode' => 'decimal', 'help' => 'In Google Maps, press long on the hospital: the first number']) ?>
+    <?= field('office_longitude', 'Longitude', $value('office_longitude'), ['required' => true, 'inputmode' => 'decimal', 'help' => 'The second number']) ?>
+    <div class="col-md-4 d-flex align-items-center"><a href="https://www.google.com/maps/search/?api=1&amp;query=<?= e(rawurlencode("{$settings['office_latitude']},{$settings['office_longitude']}")) ?>" target="_blank" rel="noopener noreferrer">Check the saved place on the map</a></div>
+  </div>
   <h2 class="mt-4">Paid leave</h2>
   <div class="row g-3">
     <?= field('leave_per_month', 'Days per month', $value('leave_per_month', days($settings['leave_per_month'])), ['required' => true, 'inputmode' => 'decimal', 'help' => '1.5 per month are 18 per year']) ?>

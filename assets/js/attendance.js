@@ -51,3 +51,55 @@ for (const all of document.querySelectorAll("[data-tick-all]")) {
   boxes.forEach((box) => box.addEventListener("change", show));
   show();
 }
+
+// Marking the attendance: read the location when a button is pressed, then send the form.
+document.querySelectorAll("form[data-punch]").forEach((form) => {
+  const buttons = [...form.querySelectorAll("button[value]")];
+  const message = form.querySelector("[data-punch-message]");
+  const say = (text, isError = false) => {
+    message.textContent = text;
+    message.classList.toggle("text-danger", isError);
+  };
+  const goodAccuracy = 30; // metres; a better location is not waited for
+  const longestWait = 12000;
+  let isBusy = false;
+  const locate = () => new Promise((resolve, reject) => {
+    let best = null;
+    let watch = null;
+    const end = (error) => {
+      navigator.geolocation.clearWatch(watch);
+      clearTimeout(timer);
+      if (best) resolve(best); else reject(error);
+    };
+    const timer = setTimeout(() => end({ code: 3 }), longestWait);
+    watch = navigator.geolocation.watchPosition((position) => {
+      if (!best || position.coords.accuracy < best.accuracy) best = position.coords;
+      if (best.accuracy <= goodAccuracy) end();
+    }, (error) => { if (error.code === 1) end(error); }, { enableHighAccuracy: true, maximumAge: 0, timeout: longestWait });
+  });
+  buttons.forEach((button) => button.addEventListener("click", async () => {
+    if (isBusy) return;
+    if (!window.isSecureContext || !navigator.geolocation) {
+      say("This browser gives no location here. Please open the website with https:// in Chrome or Safari.", true);
+      return;
+    }
+    isBusy = true;
+    buttons.forEach((other) => { other.disabled = true; });
+    say("Reading your location. This can take a few seconds …");
+    try {
+      const place = await locate();
+      form.elements.kind.value = button.value;
+      for (const key of ["latitude", "longitude", "accuracy"]) form.elements[key].value = String(place[key]);
+      say("Saving …");
+      form.submit();
+    } catch (error) {
+      say(error.code === 1
+        ? "The location is blocked. Please allow the location for this website in the settings of the browser, and try again."
+        : "No location was found. Please switch on the location (GPS) of the phone and try again.", true);
+      isBusy = false;
+      buttons.forEach((other) => { other.disabled = false; });
+    }
+  }));
+  // The page can come back from the browser's memory with the buttons still off.
+  window.addEventListener("pageshow", (event) => { if (event.persisted) window.location.reload(); });
+});
