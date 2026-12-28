@@ -106,7 +106,7 @@ final class PayrollPages
             }
         }
         $names = array_column($db->all('SELECT id, name FROM employees'), 'name', 'id');
-        $daysOff = TableForm::numbers('off', $names, 'week off', Leaves::parseDays(...));
+        $daysOff = TableForm::numbers('off', $names, 'monthly off', Leaves::parseDays(...));
         $paidDays = TableForm::numbers('paid', $names, 'paid days', Leaves::parseDays(...));
         $gross = TableForm::numbers('gross', $names, 'monthly gross', Validation::money(...));
         $empty = array_search(null, $gross, true);

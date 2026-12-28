@@ -52,7 +52,7 @@ $daysInput = static fn (string $key, string $label, int $id, string $name, ?int 
 <div class="panel d-flex flex-wrap align-items-center gap-3">
   <div class="flex-grow-1 salary-help"><strong>Change the salary, the days, PF and ESIC in the table. Then press Save.</strong>
     <div class="form-text mt-0"><strong>Monthly gross:</strong> a new amount counts from this month on, until you change it again.
-      <strong>Week off and paid days:</strong> a grey number was counted from the attendance. Type the right number for this month, or clear the box to count again.
+      <strong>Monthly off:</strong> the grey number is that of the employee, or as many as the month has Sundays. <strong>Paid days:</strong> the grey number was counted from the attendance. Type the right number for this month, or clear the box to count again.
       <strong>PF and ESIC:</strong> tick to deduct, untick to stop, also in later months.
       <?php if ($month < $settings['pf_esi_from']): ?><strong>Nothing is deducted before <?= e(Month::name($settings['pf_esi_from'])) ?>; change this in the settings.</strong><?php endif ?>
       ESIC is only deducted up to a gross of <?= money($settings['esi_limit']) ?>.</div></div>
@@ -61,11 +61,11 @@ $daysInput = static fn (string $key, string $label, int $id, string $name, ?int 
   <button class="btn btn-primary">Save</button>
 </div><?php endif ?>
 <div class="panel"><div class="table-responsive"><table class="table align-middle wide-table mb-0">
-  <thead><tr><th>Employee</th><th class="num">Monthly gross</th><th class="num">Present</th><th class="num">Week off</th><th class="num">Holidays</th><th class="num">Leave</th><th class="num">Paid days</th><th class="num">Net salary</th><th class="num">PF</th><th class="num">ESIC</th><th class="num">Basic</th><th class="num">HRA</th><th class="num">Special</th><th class="num">Extra</th><th class="num">PF (employer)</th><th class="num">ESIC (employer)</th><th class="num">Other deduction</th></tr></thead>
+  <thead><tr><th>Employee</th><th class="num">Monthly gross</th><th class="num">Present</th><th class="num">Monthly off</th><th class="num">Holidays</th><th class="num">Leave</th><th class="num">Paid days</th><th class="num">Net salary</th><th class="num">PF</th><th class="num">ESIC</th><th class="num">Basic</th><th class="num">HRA</th><th class="num">Special</th><th class="num">Extra</th><th class="num">PF (employer)</th><th class="num">ESIC (employer)</th><th class="num">Other deduction</th></tr></thead>
   <?php foreach ($slips as $slip): $days = $slip['details']['days']; $id = $slip['employee_id']; $name = $slip['details']['name']; ?>
   <tr><td><a href="<?= hr_url("/admin/payslips/{$slip['id']}") ?>"><?= e($name) ?></a><?= $person($slip['details']['code'], $slip['details']['department'], Payroll::branchLabel($slip)) ?></td>
     <td class="num"><?= $isFinal ? money($slip['gross']) : $grossInput($id, $name, $slip['gross']) ?></td><td class="num"><?= days($days['worked']) ?></td>
-    <td class="num"><?= $isFinal ? days($days['off']) : $daysInput('off', 'Week off', $id, $name, $numbers[$id]['days_off'] ?? null, $days['off']) ?></td>
+    <td class="num"><?= $isFinal ? days($days['off']) : $daysInput('off', 'Monthly off', $id, $name, $numbers[$id]['days_off'] ?? null, $days['off']) ?></td>
     <td class="num"><?= days($days['holidays']) ?></td><td class="num"><?= days($days['leave']) ?></td>
     <td class="num text-nowrap"><?php if ($isFinal): ?><?= days($slip['paid_halves']) ?> / <?= days($slip['total_halves']) ?><?php else: ?><div class="paid-days"><?= $daysInput('paid', 'Paid days', $id, $name, $slip['manual_halves'], $days['paid']) ?> / <?= Month::days($month) ?></div><?php endif ?></td><td class="num"><strong><?= money($slip['net']) ?></strong></td>
     <td class="num text-nowrap"><?= ($isFinal ? '' : $tick('pf', 'PF', $id, $name)) . money_or_dash($slip['pf']) ?></td><td class="num text-nowrap"><?= ($isFinal ? '' : $tick('esi', 'ESIC', $id, $name)) . money_or_dash($slip['esi']) ?></td>
@@ -75,7 +75,7 @@ $daysInput = static fn (string $key, string $label, int $id, string $name, ?int 
   <tfoot><tr><th>Total</th><th class="num"><?= money($sum('gross')) ?></th><th colspan="5"></th><th class="num"><?= money($sum('net')) ?></th><th class="num"><?= money_or_dash($sum('pf')) ?></th><th class="num"><?= money_or_dash($sum('esi')) ?></th>
     <th class="num"><?= money($sum('basic_pay')) ?></th><th class="num"><?= money($sum('hra_pay')) ?></th><th class="num"><?= money($sum('special_pay')) ?></th><th class="num"><?= money_or_dash($sum('extra_pay') + $sum('addition')) ?></th><th class="num"><?= money_or_dash($sum('employer_pf')) ?></th><th class="num"><?= money_or_dash($sum('employer_esi')) ?></th><th class="num"><?= money_or_dash($sum('deduction')) ?></th></tr></tfoot>
 </table></div>
-<p class="form-text"><?= e($holidays) ?>. Paid days are present days, week off, holidays and leave together, up to the days of the month. Days that were entered by hand or came with a salary sheet can differ.
+<p class="form-text"><?= e($holidays) ?>. Paid days are present days, monthly off, holidays and leave together, up to the days of the month. Days that were entered by hand or came with a salary sheet can differ.
   <?php if ($settings['count_days'] === 'PUNCH'): ?>Every day with a punch counts as present, also with only one punch. This can be changed in the <a href="<?= hr_url('/admin/settings') ?>">settings</a>.<?php endif ?></p>
 <?php if (!$isFinal): ?><button class="btn btn-primary">Save</button><?php endif ?></div>
 <?php endif ?>
