@@ -22,6 +22,9 @@
 .day-u { background: #ece0f7; color: #5b2a8a; }
 .day-h { background: #d5eef1; color: #00525e; }
 .day-code.is-late { box-shadow: inset 0 -3px 0 #d9822b; }
+/* Less time than the shift: orange, whatever the status of the day is */
+.is-short { background: #f9a64a; color: #3d2000; border-radius: 5px; padding: 2px 7px; font-weight: 600; white-space: nowrap; }
+.day-code.is-short { padding: 2px 1px; }
 .day-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 14px; font-size: .84rem; color: var(--muted); }
 
 /* A grey number in a field was counted; a dark one was entered. */

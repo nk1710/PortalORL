@@ -25,6 +25,7 @@ final class SalaryImport
         'days' => ['payabledays', 'paiddays'],
         'deduction' => ['deduction', 'otherdeduction'],
         'note' => ['justification', 'deductionfor'],
+        'advance' => ['advance'],
         'working' => ['workingday', 'workingdays'],
         'off' => ['wo', 'weekoff'],
         'holidays' => ['gh', 'holidays'],
@@ -136,9 +137,16 @@ final class SalaryImport
         if ($old === null || $old['gross'] !== $gross || ($basic !== null && $old['basic'] !== $basic)) {
             Employees::setSalary($db, $actor, $id, $month, $gross, $basic);
         }
-        $slip = $db->row('SELECT manual_halves, deduction, deduction_note, sheet FROM payslips WHERE month = ? AND employee_id = ?',
-            [$month, $id]) ?? ['manual_halves' => null, 'deduction' => 0, 'deduction_note' => '', 'sheet' => ''];
+        $slip = $db->row('SELECT manual_halves, deduction, deduction_note, sheet, advance, advance_manual FROM payslips '
+            . 'WHERE month = ? AND employee_id = ?', [$month, $id]) ?? ['manual_halves' => null, 'deduction' => 0, 'deduction_note' => '', 'sheet' => '',
+                'advance' => 0, 'advance_manual' => null];
         $new = [];
+        // A sheet that was downloaded has the amount of the advance register; only another one was typed.
+        $advance = $read('advance', 'advance', static fn (mixed $value): int => Validation::money($value, true));
+        if ($advance !== null && $advance !== $slip['advance']) {
+            Advances::requireLeft($db, $id, $month, $advance);
+            $new['advance_manual'] = $advance;
+        }
         if ($days !== null) {
             $new['manual_halves'] = $days;
         }

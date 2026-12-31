@@ -12,6 +12,7 @@ $navigation = Web::isAdmin() ? [
     ['Import punches', '/admin/import', '^/admin/import'],
     ['Roster', '/admin/roster', '^/admin/roster'],
     ['Salary', '/admin/salary', '^/admin/(salary|payslips)'],
+    ['Advance register', '/admin/advances', '^/admin/advances'],
     ['Employees', '/admin/employees', '^/admin/employees'],
     ['Master data', '/admin/master', '^/admin/(master|documents)'],
     ['Holidays', '/admin/holidays', '^/admin/holidays'],

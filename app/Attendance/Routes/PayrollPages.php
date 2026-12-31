@@ -110,11 +110,12 @@ final class PayrollPages
         $holidays = TableForm::numbers('holidays', $names, 'holidays', Leaves::parseDays(...));
         $paidDays = TableForm::numbers('paid', $names, 'paid days', Leaves::parseDays(...));
         $gross = TableForm::numbers('gross', $names, 'monthly gross', Validation::money(...));
+        $advances = TableForm::numbers('advance', $names, 'advance', static fn (string $value): int => Validation::money($value, true));
         $empty = array_search(null, $gross, true);
         if ($empty !== false) {
             throw new ValidationError("{$names[$empty]}: the monthly gross is empty.");
         }
-        $fixed = Payroll::saveTable($db, Web::actor(), $month, $choices, $daysOff, $gross, $paidDays, $holidays);
+        $fixed = Payroll::saveTable($db, Web::actor(), $month, $choices, $daysOff, $gross, $paidDays, $holidays, $advances);
         Shared::flash('The changes were saved, and the salary was calculated again.');
         if ($fixed) {
             Shared::flash('The paid days of these employees were entered by hand, so they stay: ' . implode(', ', $fixed)

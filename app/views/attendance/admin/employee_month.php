@@ -14,6 +14,7 @@ $time = static fn (?string $value): string => $value ? substr($value, 11) : '';
   <a class="btn btn-outline-primary" href="<?= hr_url("/admin/master/{$employee['id']}") ?>">Profile</a>
 </div>
 <?= view('attendance/totals', ['total' => $total]) ?>
+<?php if ($total['shorts']): ?><p><span class="is-short"><?= $total['shorts'] ?> day(s)</span> with less time than the shift, <?= hours($total['short']) ?> hours altogether.</p><?php endif ?>
 <?php if ($total['entered_off'] !== null): ?><p class="text-secondary">The number of days off was entered by hand. The days below have <?= days($total['counted_off']) ?>. It can be changed in the <a href="<?= hr_url("/admin/salary/$month") ?>">salary table</a>.</p><?php endif ?>
 <?php if ($total['entered_holidays'] !== null): ?><p class="text-secondary">The number of holidays was entered by hand. The days below have <?= days($total['counted_holidays']) ?>. It can be changed in the <a href="<?= hr_url("/admin/salary/$month") ?>">salary table</a>.</p><?php endif ?>
 <?php if ($total['auto_leave']): ?><p class="text-secondary"><?= days($total['auto_leave']) ?> absent day(s) of the list below are paid from the leave that was left. It can be changed on the page <a href="<?= hr_url("/admin/leave/$month") ?>">Leave of the month</a>.</p><?php endif ?>
@@ -50,7 +51,7 @@ $time = static fn (?string $value): string => $value ? substr($value, 11) : '';
   <tr<?= $date === $day ? ' class="table-active"' : '' ?>>
     <td class="text-nowrap"><?= e((new DateTimeImmutable($date))->format('d M, D')) ?></td>
     <td><?= e($time($result['in']) ?: '–') ?></td><td><?= e($time($result['out']) ?: '–') ?></td>
-    <td class="num"><?= hours($result['minutes']) ?></td><td class="num"><?= hours($result['extra']) ?></td>
+    <td class="num"><span<?= $result['short'] ? ' class="is-short"' : '' ?>><?= hours($result['minutes']) ?></span></td><td class="num"><?= hours($result['extra']) ?></td>
     <td class="text-nowrap"><?= e(Shifts::label($result['shift'])) ?></td>
     <td><?= view('attendance/day_status', ['result' => $result]) ?></td>
     <td class="small text-secondary"><?= e(implode(' ', $punches[$date] ?? [])) ?></td>
