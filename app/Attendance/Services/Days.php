@@ -231,7 +231,7 @@ final class Days
     private static function day(array $employee, string $day, array $facts, array $shifts, array $settings): array
     {
         $result = ['status' => '', 'paid' => 0, 'worked' => 0, 'leave' => 0, 'unpaid_leave' => 0, 'in' => null, 'out' => null,
-            'minutes' => 0, 'late' => 0, 'early' => 0, 'extra' => 0, 'extra_halves' => 0, 'shift' => null,
+            'minutes' => 0, 'late' => 0, 'early' => 0, 'extra' => 0, 'short' => 0, 'extra_halves' => 0, 'shift' => null,
             'holiday' => $facts['holidays'][$day] ?? '', 'is_off' => false,
             'correction' => $facts['corrections'][$day] ?? null];
         if ($day < $employee['joined_on'] || ($employee['left_on'] !== null && $day > $employee['left_on'])) {
@@ -298,6 +298,12 @@ final class Days
             isset($leave['UNPAID']) => 'U',
             default => 'A',
         };
+        // Less time than the shift, or than the half of it that is no leave. The minutes that somebody may be late are free.
+        // A day that counts as absent is marked as absent only.
+        if ($result['minutes'] && $result['worked'] && $fixedStatus === '' && !$isRunning && time() - strtotime($result['in']) >= $length * 60) {
+            $missing = intdiv($length * max(0, 2 - array_sum($leave)), 2) - $result['minutes'];
+            $result['short'] = $missing > $settings['grace_minutes'] ? $missing : 0;
+        }
         return $isRunning ? ['early' => 0] + $result : $result;
     }
 
@@ -429,12 +435,14 @@ final class Days
     public static function totals(array $days, array $settings): array
     {
         $total = ['worked' => 0, 'paid' => 0, 'leave' => 0, 'absent' => 0, 'off' => 0, 'holidays' => 0,
-            'extra_halves' => 0, 'lates' => 0, 'minutes' => 0, 'extra' => 0, 'missing' => 0, 'late_cut' => 0];
+            'extra_halves' => 0, 'lates' => 0, 'minutes' => 0, 'extra' => 0, 'short' => 0, 'shorts' => 0, 'missing' => 0,
+            'late_cut' => 0];
         foreach ($days as $day) {
-            foreach (['worked', 'paid', 'leave', 'extra_halves', 'minutes', 'extra'] as $key) {
+            foreach (['worked', 'paid', 'leave', 'extra_halves', 'minutes', 'extra', 'short'] as $key) {
                 $total[$key] += $day[$key];
             }
             $total['lates'] += $day['late'] > 0 ? 1 : 0;
+            $total['shorts'] += $day['short'] > 0 ? 1 : 0;
             $total['missing'] += $day['status'] === 'MP' ? 1 : 0;
             $total['off'] += in_array($day['status'], ['WO', 'WP'], true) ? 2 : 0;
             $total['holidays'] += in_array($day['status'], ['H', 'HP'], true) ? 2 : 0;

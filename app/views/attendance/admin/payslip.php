@@ -21,6 +21,7 @@ $amount = static fn (int $paise): string => $paise ? Units::rupees($paise) : '';
       <?php foreach ($lines as $label => $value): ?><tr><td><?= e($label) ?></td><td class="num"><?= money($value) ?></td></tr><?php endforeach ?>
       <tfoot><tr><th><?= $totalLabel ?></th><th class="num"><?= money($total) ?></th></tr></tfoot></table></div><?php endforeach ?></div>
   <p class="net-salary">Net salary <strong><?= money($slip['net']) ?></strong></p>
+  <?php if ($details['advance']['left'] ?? 0): ?><p class="mb-1">Advance that is left after this month: <strong><?= money($details['advance']['left']) ?></strong> (<a href="<?= e(hr_url('/admin/advances', ['q' => $details['code']])) ?>">advance register</a>)</p><?php endif ?>
   <p class="text-secondary mb-0"><?= e(Files::words(intdiv($slip['net'], 100))) ?>. The employer pays PF <?= money($slip['employer_pf']) ?> and ESIC <?= money($slip['employer_esi']) ?> in addition.</p>
 </div>
 <?php if (!$isFinal): ?>
@@ -35,7 +36,7 @@ $amount = static fn (int $paise): string => $paise ? Units::rupees($paise) : '';
 </form>
 <form method="post" class="panel"><?= csrf() ?>
   <h2>Add or deduct an amount in this month</h2>
-  <p class="text-secondary">For example bonus, arrears or overtime, and advance or TDS. The text is printed on the payslip. The amounts stay when the salary is calculated again.</p>
+  <p class="text-secondary">For example bonus, arrears or overtime, and TDS. An advance belongs in the <a href="<?= hr_url('/admin/advances') ?>">advance register</a>, which deducts it by itself. The text is printed on the payslip. The amounts stay when the salary is calculated again.</p>
   <div class="row g-3">
     <?= field('addition', 'Add (₹)', $amount($slip['addition']), ['inputmode' => 'decimal', 'width' => 'col-4 col-md-3']) ?>
     <?= field('addition_note', 'What for', $slip['addition_note'], ['maxlength' => 40, 'width' => 'col-8 col-md-9']) ?>

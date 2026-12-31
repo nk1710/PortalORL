@@ -64,14 +64,16 @@ final class Files
                 ['Paid days', 'number'], ['Monthly gross', 'money'], ['Basic', 'money'],
                 ['HRA', 'money'], ['Special allowance', 'money'], ['Work on days off', 'money'], ['Addition', 'money'],
                 ['Addition for', 'text'], ['Total earnings', 'money'], ['PF', 'money'], ['ESIC', 'money'],
-                ['Other deduction', 'money'], ['Deduction for', 'text'], ['Total deductions', 'money'],
+                ['Advance', 'money'], ['Advance for', 'text'], ['Other deduction', 'money'], ['Deduction for', 'text'],
+                ['Total deductions', 'money'],
                 ['Net salary', 'money'], ['PF of employer', 'money'], ['ESIC of employer', 'money'],
                 ['Cost for the company', 'money']],
                 static fn (array $slip): array => [...$start($slip), Payroll::branchLabel($slip),
                     $slip['details']['department'], $slip['details']['designation'], ...self::dayNumbers($slip),
                     $slip['gross'], $slip['basic_pay'], $slip['hra_pay'], $slip['special_pay'],
                     $slip['extra_pay'], $slip['addition'], $slip['addition_note'], $slip['earnings'], $slip['pf'],
-                    $slip['esi'], $slip['deduction'], $slip['deduction_note'], $slip['deductions'], $slip['net'],
+                    $slip['esi'], $slip['advance'], $slip['advance'] ? $slip['details']['advance']['for'] ?? '' : '',
+                    $slip['deduction'], $slip['deduction_note'], $slip['deductions'], $slip['net'],
                     $slip['employer_pf'], $slip['employer_esi'],
                     $slip['earnings'] + $slip['employer_pf'] + $slip['employer_esi']]],
             'bank' => [[...$id, ['Branch', 'text'], ['Bank account', 'text'], ['IFSC', 'text'], ['Net salary', 'money']],
@@ -132,7 +134,7 @@ final class Files
             ['GH', 'number'], ['No.of Worked Day', 'number'], ['SALARY /DAY', 'money'], ['PAID LEAVE', 'number'],
             ['LWP', 'number'], ['CURRENT TOTAL OT (IN DAYS)', 'number'], ['PREVIOUS MONTH OT', 'number'],
             ['OT ADJUSTED', 'number'], ['OT CARRY FORWARD', 'number'], ['PAYABLE DAYS', 'number'], ['PF', 'money'],
-            ['ESIC', 'money'], ['DEDUCTION', 'money'], ['JUSTIFICATION', 'text'], ['FINAL SALARY', 'money']];
+            ['ESIC', 'money'], ['ADVANCE', 'money'], ['DEDUCTION', 'money'], ['JUSTIFICATION', 'text'], ['FINAL SALARY', 'money']];
         $number = 0;
         return [$columns, static function (array $slip) use (&$number, $basics, $hraRate, $month): array {
             $kept = json_decode($slip['sheet'], true) ?: [];
@@ -150,7 +152,7 @@ final class Files
                 days($days['leave']), days(max(0, $slip['total_halves'] - $slip['paid_halves'])), days($overtime['now']),
                 days($overtime['before']), days($overtime['adjusted']),
                 days(max(0, $overtime['now'] + $overtime['before'] - $overtime['adjusted'])), days($slip['paid_halves']),
-                $slip['pf'], $slip['esi'], $slip['deduction'], $slip['deduction_note'], $slip['net']];
+                $slip['pf'], $slip['esi'], $slip['advance'], $slip['deduction'], $slip['deduction_note'], $slip['net']];
         }];
     }
 
@@ -165,8 +167,9 @@ final class Files
         for ($day = 1; $day <= Month::days($month); $day++) {
             $columns[] = [(string) $day, 'text'];
         }
-        foreach (['Worked days', 'Paid leave', 'Days off', 'Holidays', 'Absent', 'Paid days', 'Late', 'Extra hours'] as $label) {
-            $columns[] = [$label, $label === 'Extra hours' ? 'text' : 'number'];
+        foreach (['Worked days', 'Paid leave', 'Days off', 'Holidays', 'Absent', 'Paid days', 'Late', 'Extra hours',
+            'Days below the shift', 'Hours below the shift'] as $label) {
+            $columns[] = [$label, in_array($label, ['Extra hours', 'Hours below the shift'], true) ? 'text' : 'number'];
         }
         $rows = [];
         foreach ($employees as $employee) {
@@ -174,9 +177,25 @@ final class Files
             $rows[] = [$employee['code'], $employee['name'], Branches::label($employee['branch']), $employee['department'],
                 ...array_column(array_values($days[$employee['id']]), 'status'), days($total['worked']), days($total['leave']),
                 days($total['off']), days($total['holidays']), days($total['absent']), days($total['paid']), $total['lates'],
-                hours($total['extra'])];
+                hours($total['extra']), $total['shorts'], hours($total['short'])];
         }
         return self::sheet('Attendance ' . Month::name($month), $columns, $rows);
+    }
+
+    /** @param list<array> $advances result of Advances::all() */
+    public static function advances(array $advances): string
+    {
+        $columns = [['Employee ID', 'text'], ['Name', 'text'], ['Department', 'text'], ['Date', 'date'], ['Advance', 'money'],
+            ['Reason', 'text'], ['Deduct per month', 'money'], ['Deduct from', 'month'], ['Deducted', 'money'], ['Left', 'money'],
+            ['Entered by', 'text']];
+        $rows = array_map(static fn (array $row): array => [$row['code'], $row['name'], $row['department'], $row['day'],
+            $row['amount'], $row['reason'], $row['monthly'], "{$row['from_month']}-01", $row['deducted'], $row['left'], $row['username']],
+            $advances);
+        $total = self::sums($columns, $rows);
+        if ($total) {
+            $total[6] = null; // amounts per month of different advances
+        }
+        return self::sheet('Advance register', $columns, $rows, $total);
     }
 
     /** The leave register of a year in the format of the hospital. It can be changed in Excel and imported again. */
@@ -312,6 +331,8 @@ final class Files
             . Pdf::line(self::MARGIN, $y - 24, 'In words: ' . self::words(intdiv($slip['net'], 100)), 9)
             . Pdf::line(self::MARGIN, $y - 42, 'Paid by the company in addition: PF ' . $money($slip['employer_pf'])
                 . ', ESIC ' . $money($slip['employer_esi']), 8, false, 'left', self::GREY)
+            . (($details['advance']['left'] ?? 0) ? Pdf::line(self::MARGIN, $y - 58, 'Advance that is left after this month: Rs. '
+                . $money($details['advance']['left']), 9) : '')
             . Pdf::line($middle, 40, 'This payslip was made by a computer and is valid without a signature.', 8, false,
                 'center', self::GREY);
         return $page;

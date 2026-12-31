@@ -28,10 +28,10 @@ final class Payroll
     public const SALARY_DAYS = ['CALENDAR' => 'Days of the month (28 to 31)', 'THIRTY' => 'Always 30 days'];
     /** Values of a payslip that an admin has entered. They stay when the month is calculated again. */
     private const ENTERED = ['addition' => 0, 'addition_note' => '', 'deduction' => 0, 'deduction_note' => '',
-        'manual_halves' => null, 'sheet' => ''];
+        'manual_halves' => null, 'sheet' => '', 'advance_manual' => null];
     /** Entries of the audit log after which the salary can be a different one */
     private const SOURCES = "'punches', 'attendance', 'leave', 'regularization', 'holiday', 'roster', 'employee', 'shift', "
-        . "'settings', 'month'";
+        . "'settings', 'month', 'advance'";
 
     /** Throws when the salary of one of the months is final. */
     public static function requireOpen(Db $db, string $from, string $to): void
@@ -140,9 +140,11 @@ final class Payroll
             $db->run("INSERT INTO pay_months (month, status, calculated_at, calculated_after) "
                 . "VALUES (?, 'DRAFT', ?, (SELECT COALESCE(MAX(id), 0) FROM audit_log)) ON CONFLICT (month) DO UPDATE SET "
                 . 'calculated_at = excluded.calculated_at, calculated_after = excluded.calculated_after', [$month, Clock::timestamp()]);
-            $kept = array_column($db->all('SELECT id, employee_id, auto_leave, ' . implode(', ', array_keys(self::ENTERED))
+            $kept = array_column($db->all('SELECT id, employee_id, auto_leave, advance, ' . implode(', ', array_keys(self::ENTERED))
                 . ' FROM payslips WHERE month = ?', [$month]), null, 'employee_id');
-            $adjusted = [array_filter(array_column($kept, 'auto_leave', 'employee_id')), []];
+            $used = static fn (array $slips): array => array_filter(array_map(static fn (array $slip): array
+                => array_filter([$slip['auto_leave'], $slip['advance']]), $slips));
+            [$before, $after] = [$used($kept), []];
             foreach ($entered as $id => $values) {
                 $kept[$id] = array_intersect_key($values, self::ENTERED) + ($kept[$id] ?? []);
             }
@@ -167,7 +169,6 @@ final class Payroll
                     $total['paid'] = max(0, min($manual, Month::days($month) * 2));
                 } elseif ($adjusts && $total['coverable'] && $total['has_attendance'] && $total['entered_leave'] === null) {
                     $total = Days::payFromLeave($total, Leaves::available($db, $employee, $month, $total['coverable']));
-                    $adjusted[1][$id] = $total['auto_leave'];
                 }
                 $isDeducted = $month >= $settings['pf_esi_from'];
                 $values = self::compute($salary, $total, Month::days($month), $settings, $isDeducted && $employee['has_pf'],
@@ -180,16 +181,24 @@ final class Payroll
                 if ($manual !== null) {
                     $total['absent'] = max(0, Month::days($month) * 2 - $total['paid']);
                 }
+                // An advance is paid back as far as the salary goes.
+                $due = Advances::due($db, $id, $month);
+                $planned = min($own['advance_manual'] ?? $due['usual'], $due['left']);
+                $values['advance'] = 0;
+                $values['advance'] = max(0, min($planned, self::net($values)));
+                $after[$id] = ['auto_leave' => $total['auto_leave'], 'advance' => $values['advance']];
                 $details = array_intersect_key($employee, array_flip(['code', 'name', 'branch', 'department', 'designation',
                     'joined_on', 'uan', 'esi_no', 'bank_account', 'bank_ifsc', 'employment', 'daily_minutes']))
-                    + ['company' => $settings['company_name'], 'days' => array_intersect_key($total, $shown)];
+                    + ['company' => $settings['company_name'], 'days' => array_intersect_key($total, $shown)]
+                    + ($due['left'] ? ['advance' => ['for' => $due['for'], 'planned' => $planned,
+                        'left' => $due['left'] - $values['advance']]] : []);
                 // The id stays, so an open page of the payslip still fits.
                 $db->insert('payslips', $values + ['id' => $own['id'] ?? null, 'month' => $month, 'employee_id' => $id,
                     'net' => self::net($values), 'auto_leave' => $total['auto_leave'],
                     'details' => json_encode($details, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)]);
             }
-            // Later months have more or less leave now, so their drafts are out of date.
-            if ($adjusted[0] != array_filter($adjusted[1])) {
+            // Later months have more or less leave or advance left now, so their drafts are out of date.
+            if ($before != $used($after)) {
                 $db->run("UPDATE pay_months SET calculated_after = 0 WHERE month > ? AND status = 'DRAFT'", [$month]);
             }
             return $withoutSalary;
@@ -276,7 +285,7 @@ final class Payroll
     private static function net(array $slip): int
     {
         return $slip['basic_pay'] + $slip['hra_pay'] + $slip['special_pay'] + $slip['extra_pay'] + $slip['addition']
-            - $slip['pf'] - $slip['esi'] - $slip['deduction'];
+            - $slip['pf'] - $slip['esi'] - $slip['advance'] - $slip['deduction'];
     }
 
     /** @return list<array> payslips with their details, sorted by name */
@@ -309,7 +318,7 @@ final class Payroll
     {
         return ['details' => json_decode($slip['details'], true, 8, JSON_THROW_ON_ERROR),
             'earnings' => $slip['basic_pay'] + $slip['hra_pay'] + $slip['special_pay'] + $slip['extra_pay'] + $slip['addition'],
-            'deductions' => $slip['pf'] + $slip['esi'] + $slip['deduction']] + $slip;
+            'deductions' => $slip['pf'] + $slip['esi'] + $slip['advance'] + $slip['deduction']] + $slip;
     }
 
     /** Bonus, arrears, advance and similar amounts of one payslip. */
@@ -326,6 +335,9 @@ final class Payroll
             $db->update('payslips', $id, $values + ['net' => self::net($values + $slip)]);
             Audit::record($db, $actor, 'ADJUST', 'payslip', "{$slip['details']['code']} {$slip['month']}",
                 array_intersect_key($slip, $values), $values);
+            if (isset($slip['details']['advance'])) {
+                self::make($db, $slip['month']); // the salary can pay back more or less of the advance now
+            }
         });
     }
 
@@ -351,12 +363,14 @@ final class Payroll
      * @param array<int, int> $gross employee id => paise per month
      * @param array<int, int|null> $paidDays employee id => halves
      * @param array<int, int|null> $holidays employee id => halves
+     * @param array<int, int|null> $advances employee id => paise to deduct in this month; null deducts the usual amount
      * @return list<string> names of employees whose paid days stay although their days off or holidays have changed
      */
     public static function saveTable(Db $db, Actor $actor, string $month, array $choices = [], array $daysOff = [],
-                                     array $gross = [], array $paidDays = [], array $holidays = []): array
+                                     array $gross = [], array $paidDays = [], array $holidays = [], array $advances = []): array
     {
-        return $db->transaction(static function () use ($db, $actor, $month, $choices, $daysOff, $gross, $paidDays, $holidays): array {
+        return $db->transaction(static function () use ($db, $actor, $month, $choices, $daysOff, $gross, $paidDays, $holidays,
+                                                        $advances): array {
             self::requireDraft($db, $month);
             $slips = array_column(self::slips($db, $month), null, 'employee_id');
             foreach (array_intersect_key($choices, $slips) as $id => $values) {
@@ -379,6 +393,15 @@ final class Payroll
                 Audit::record($db, $actor, 'MANUAL_DAYS', 'payslip', "{$employee['code']} $month",
                     ['manual_halves' => $old], ['manual_halves' => $halves]);
             }
+            $typed = $entered;
+            foreach (array_intersect_key($advances, $slips) as $id => $amount) {
+                if ($amount !== $slips[$id]['advance_manual']) {
+                    Advances::requireLeft($db, $id, $month, $amount ?? 0);
+                    $entered[$id]['advance_manual'] = $amount;
+                    Audit::record($db, $actor, 'ADVANCE', 'payslip', "{$slips[$id]['details']['code']} $month",
+                        ['advance_manual' => $slips[$id]['advance_manual']], ['advance_manual' => $amount]);
+                }
+            }
             $numbers = [];
             foreach (['days_off' => $daysOff, 'holidays' => $holidays] as $key => $column) {
                 foreach (array_intersect_key($column, $slips) as $id => $halves) {
@@ -389,7 +412,7 @@ final class Payroll
             if ($entered || !$result['count']) {
                 self::calculate($db, $actor, $month, $entered);
             }
-            return array_values(array_diff_key($result['fixed'], $entered));
+            return array_values(array_diff_key($result['fixed'], $typed));
         });
     }
 
@@ -410,6 +433,14 @@ final class Payroll
         }
         if ($empty = $count(static fn (array $slip): bool => $slip['paid_halves'] === 0)) {
             $warnings[] = "$empty employee(s) have no paid day.";
+        }
+        if ($small = $count(static fn (array $slip): bool => $slip['advance'] < ($slip['details']['advance']['planned'] ?? 0))) {
+            $warnings[] = "$small salary(s) are too small for the whole amount of the advance. The rest is deducted later.";
+        }
+        if ($twice = array_filter($slips, static fn (array $slip): bool => $slip['advance'] && $slip['deduction']
+                && preg_match('/adva/i', $slip['deduction_note']))) {
+            $warnings[] = 'Please check that the advance is not deducted twice, from the advance register and as another deduction: '
+                . implode(', ', array_map(static fn (array $slip): string => $slip['details']['name'], $twice)) . '.';
         }
         if ($negative = $count(static fn (array $slip): bool => $slip['net'] < 0)) {
             $warnings[] = "$negative payslip(s) are below zero, because the deduction is larger than the salary.";
@@ -474,8 +505,10 @@ final class Payroll
         $earnings = ['Basic' => $slip['basic_pay'], 'HRA' => $slip['hra_pay'], 'Special allowance' => $slip['special_pay']]
             + array_filter(['Work on days off and holidays' => $slip['extra_pay'],
                 $note('addition', 'Addition') . ' (addition)' => $slip['addition']]);
+        $for = $slip['details']['advance']['for'] ?? '';
         $deductions = ['Provident fund (PF)' => $slip['pf'], 'ESIC' => $slip['esi']]
-            + array_filter([$note('deduction', 'Deduction') . ' (deduction)' => $slip['deduction']]);
+            + array_filter(['Advance' . ($for === '' ? '' : ": $for") => $slip['advance'],
+                $note('deduction', 'Deduction') . ' (deduction)' => $slip['deduction']]);
         return [$earnings, $deductions];
     }
 

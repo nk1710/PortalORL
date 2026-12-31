@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Attendance;
 
+use Attendance\Routes\AdvancePages;
 use Attendance\Routes\AttendancePages;
 use Attendance\Routes\EmployeePages;
 use Attendance\Routes\LeavePages;
@@ -92,6 +93,11 @@ final class App
         ['POST', '/admin/leave/import', Web::ADMIN, [LeavePages::class, 'import']],
         ['POST', '/admin/leave/balances', Web::ADMIN, [LeavePages::class, 'importBalances']],
         ['GET POST', '/admin/leave/{month}', Web::ADMIN, [LeavePages::class, 'month']],
+
+        ['GET POST', '/admin/advances', Web::ADMIN, [AdvancePages::class, 'index']],
+        ['GET', '/admin/advances/export', Web::ADMIN, [AdvancePages::class, 'export']],
+        ['GET POST', '/admin/advances/{id}', Web::ADMIN, [AdvancePages::class, 'edit']],
+        ['POST', '/admin/advances/{id}/delete', Web::ADMIN, [AdvancePages::class, 'delete']],
 
         ['GET', '/admin/salary', Web::ADMIN, [PayrollPages::class, 'index']],
         ['POST', '/admin/salary/import', Web::ADMIN, [PayrollPages::class, 'import']],
