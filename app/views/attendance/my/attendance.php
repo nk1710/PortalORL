@@ -5,6 +5,7 @@ $today = Clock::today();
 ?>
 <div class="page-head"><h1>My attendance</h1><?= view('attendance/month_nav', ['address' => '/my/attendance', 'month' => $month]) ?></div>
 <?= view('attendance/totals', ['total' => $total]) ?>
+<?php if ($total['auto_leave']): ?><p class="text-secondary"><?= days($total['auto_leave']) ?> absent day(s) of the list below are paid from your leave.</p><?php endif ?>
 <div class="panel"><div class="table-responsive"><table class="table align-middle mb-0">
   <thead><tr><th>Day</th><th>In</th><th>Out</th><th>Status</th><th class="num d-none d-sm-table-cell">Hours</th><th class="d-none d-sm-table-cell">Shift</th></tr></thead>
   <?php foreach ($days as $day => $result): if ($day > $today && $result['status'] === '') { continue; } ?>

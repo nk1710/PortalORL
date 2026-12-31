@@ -42,6 +42,8 @@ $months = array_map(static fn (int $month): string => date('F', mktime(0, 0, 0, 
     <?= choice('leave_backdated', 'Leave of these first months', ['0' => 'Is not given', '1' => 'Is given at once afterwards'], $value('leave_backdated')) ?>
     <?= choice('leave_year_start', 'The leave year starts in', $months, $value('leave_year_start')) ?>
     <?= field('leave_carry', 'Days that can be kept for the next year', $value('leave_carry', days($settings['leave_carry'])), ['required' => true, 'inputmode' => 'decimal', 'help' => '0 means that unused leave lapses']) ?>
+    <?= choice('leave_adjusts', 'Absent days', ['1' => 'Use up the leave that is left', '0' => 'Are not paid without a leave request'], $value('leave_adjusts'), help: 'For one employee, it can be changed on the page Leave of the month') ?>
+    <?= field('leave_adjusts_from', 'Use up leave from', $value('leave_adjusts_from'), ['type' => 'month', 'required' => true, 'help' => 'Absent days of earlier months stay as they are']) ?>
   </div>
   <h2 class="mt-4">Salary</h2>
   <div class="row g-3">

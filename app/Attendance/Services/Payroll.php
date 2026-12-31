@@ -17,7 +17,8 @@ use MedCare\ValidationError;
  * Monthly salaries.
  *
  * The salary of a month is made from its attendance and from the monthly salary of each employee, which stays the same
- * until somebody changes it. Only employees with attendance get a payslip.
+ * until somebody changes it. Only employees with attendance get a payslip. Absences use up the leave that somebody has
+ * left, unless an admin has entered the leave or the paid days of the month.
  *
  * A month is first a draft that can be calculated again and again. When it is made final,
  * its payslips and its attendance can no longer change, and employees can see their payslip.
@@ -134,12 +135,14 @@ final class Payroll
         return $db->transaction(static function () use ($db, $month, $entered): array {
             $settings = Settings::all($db);
             $shown = array_flip(['worked', 'paid', 'leave', 'absent', 'off', 'holidays', 'extra_halves', 'lates',
-                'late_cut', 'extra', 'missing']);
+                'late_cut', 'extra', 'missing', 'auto_leave']);
+            $adjusts = $settings['leave_adjusts'] && $month >= $settings['leave_adjusts_from'];
             $db->run("INSERT INTO pay_months (month, status, calculated_at, calculated_after) "
                 . "VALUES (?, 'DRAFT', ?, (SELECT COALESCE(MAX(id), 0) FROM audit_log)) ON CONFLICT (month) DO UPDATE SET "
                 . 'calculated_at = excluded.calculated_at, calculated_after = excluded.calculated_after', [$month, Clock::timestamp()]);
-            $kept = array_column($db->all('SELECT id, employee_id, ' . implode(', ', array_keys(self::ENTERED))
+            $kept = array_column($db->all('SELECT id, employee_id, auto_leave, ' . implode(', ', array_keys(self::ENTERED))
                 . ' FROM payslips WHERE month = ?', [$month]), null, 'employee_id');
+            $adjusted = [array_filter(array_column($kept, 'auto_leave', 'employee_id')), []];
             foreach ($entered as $id => $values) {
                 $kept[$id] = array_intersect_key($values, self::ENTERED) + ($kept[$id] ?? []);
             }
@@ -162,23 +165,32 @@ final class Payroll
                 // An admin can set the paid days by hand; then the salary follows that number.
                 if ($manual !== null) {
                     $total['paid'] = max(0, min($manual, Month::days($month) * 2));
+                } elseif ($adjusts && $total['coverable'] && $total['has_attendance'] && $total['entered_leave'] === null) {
+                    $total = Days::payFromLeave($total, Leaves::available($db, $employee, $month, $total['coverable']));
+                    $adjusted[1][$id] = $total['auto_leave'];
                 }
                 $isDeducted = $month >= $settings['pf_esi_from'];
                 $values = self::compute($salary, $total, Month::days($month), $settings, $isDeducted && $employee['has_pf'],
                     $isDeducted && self::isInEsi($db, $employee, $month, $salary['gross'], $settings['esi_limit']))
                     + array_intersect_key($own, self::ENTERED);
-                // The salary sheet of the hospital replaces the days that the machine has counted. Its days off and
-                // its paid leave are in the month numbers.
-                $total = array_intersect_key(json_decode($own['sheet'], true) ?: [], ['worked' => 1, 'holidays' => 1]) + $total;
+                // The salary sheet of the hospital replaces the days that the machine has counted, but not the holidays
+                // that an admin has entered. Its days off and its paid leave are in the month numbers.
+                $total = array_intersect_key(json_decode($own['sheet'], true) ?: [],
+                    ['worked' => 1] + ($total['entered_holidays'] === null ? ['holidays' => 1] : [])) + $total;
                 if ($manual !== null) {
                     $total['absent'] = max(0, Month::days($month) * 2 - $total['paid']);
                 }
                 $details = array_intersect_key($employee, array_flip(['code', 'name', 'branch', 'department', 'designation',
-                    'joined_on', 'uan', 'esi_no', 'bank_account', 'bank_ifsc']))
+                    'joined_on', 'uan', 'esi_no', 'bank_account', 'bank_ifsc', 'employment', 'daily_minutes']))
                     + ['company' => $settings['company_name'], 'days' => array_intersect_key($total, $shown)];
                 // The id stays, so an open page of the payslip still fits.
                 $db->insert('payslips', $values + ['id' => $own['id'] ?? null, 'month' => $month, 'employee_id' => $id,
-                    'net' => self::net($values), 'details' => json_encode($details, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)]);
+                    'net' => self::net($values), 'auto_leave' => $total['auto_leave'],
+                    'details' => json_encode($details, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE)]);
+            }
+            // Later months have more or less leave now, so their drafts are out of date.
+            if ($adjusted[0] != array_filter($adjusted[1])) {
+                $db->run("UPDATE pay_months SET calculated_after = 0 WHERE month > ? AND status = 'DRAFT'", [$month]);
             }
             return $withoutSalary;
         });
@@ -216,11 +228,16 @@ final class Payroll
      */
     public static function refresh(Db $db): void
     {
-        self::follow($db, array_filter([Month::add(Month::current(), -1), Month::current()],
-            static fn (string $month): bool => self::month($db, $month) === null
+        // One after the other, because the leave that is left in the last month counts in this one.
+        foreach ([Month::add(Month::current(), -1), Month::current()] as $month) {
+            $isNeeded = self::month($db, $month) === null
                 ? $db->row('SELECT 1 FROM punches WHERE at >= ? AND at < ? UNION ALL SELECT 1 FROM corrections WHERE day BETWEEN ? AND ?',
                     [Month::first($month), Month::first(Month::add($month, 1)), Month::first($month), Month::last($month)]) !== null
-                : self::isOutdated($db, $month)));
+                : self::isOutdated($db, $month);
+            if ($isNeeded) {
+                self::follow($db, [$month]);
+            }
+        }
     }
 
     /** Whether something was changed after the last calculation of a draft. */
@@ -325,20 +342,21 @@ final class Payroll
     /**
      * Saves the changes of the salary table and calculates the month again.
      *
-     * The monthly salary, PF and ESIC are saved with the employee, so they also count for later months. Days off and
-     * paid days count for this month only; null counts them from the attendance. Paid days also make a payslip for
-     * somebody without attendance.
+     * The monthly salary, PF and ESIC are saved with the employee, so they also count for later months. Days off,
+     * holidays and paid days count for this month only; null counts them from the attendance. Paid days also make a
+     * payslip for somebody without attendance.
      *
      * @param array<int, array{has_pf?: int, has_esi?: int}> $choices employee id => values
      * @param array<int, int|null> $daysOff employee id => halves
      * @param array<int, int> $gross employee id => paise per month
      * @param array<int, int|null> $paidDays employee id => halves
-     * @return list<string> names of employees whose paid days stay although their days off have changed
+     * @param array<int, int|null> $holidays employee id => halves
+     * @return list<string> names of employees whose paid days stay although their days off or holidays have changed
      */
     public static function saveTable(Db $db, Actor $actor, string $month, array $choices = [], array $daysOff = [],
-                                     array $gross = [], array $paidDays = []): array
+                                     array $gross = [], array $paidDays = [], array $holidays = []): array
     {
-        return $db->transaction(static function () use ($db, $actor, $month, $choices, $daysOff, $gross, $paidDays): array {
+        return $db->transaction(static function () use ($db, $actor, $month, $choices, $daysOff, $gross, $paidDays, $holidays): array {
             self::requireDraft($db, $month);
             $slips = array_column(self::slips($db, $month), null, 'employee_id');
             foreach (array_intersect_key($choices, $slips) as $id => $values) {
@@ -361,8 +379,13 @@ final class Payroll
                 Audit::record($db, $actor, 'MANUAL_DAYS', 'payslip', "{$employee['code']} $month",
                     ['manual_halves' => $old], ['manual_halves' => $halves]);
             }
-            $result = MonthNumbers::save($db, $actor, $month, array_map(
-                static fn (?int $halves): array => ['days_off' => $halves], array_intersect_key($daysOff, $slips)));
+            $numbers = [];
+            foreach (['days_off' => $daysOff, 'holidays' => $holidays] as $key => $column) {
+                foreach (array_intersect_key($column, $slips) as $id => $halves) {
+                    $numbers[$id][$key] = $halves;
+                }
+            }
+            $result = MonthNumbers::save($db, $actor, $month, $numbers);
             if ($entered || !$result['count']) {
                 self::calculate($db, $actor, $month, $entered);
             }

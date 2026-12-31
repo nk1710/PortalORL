@@ -14,7 +14,7 @@ $groups = [
     'Work' => ['Employee ID' => $employee['code'], 'Biometric ID' => $employee['device_code'], 'Department' => $employee['department'],
         'Designation' => $employee['designation'], 'Unit' => Branches::label($employee['branch']),
         'Joining date' => Clock::displayDate($employee['joined_on']), 'Last working day' => Clock::displayDate($employee['left_on']),
-        'Payroll status' => $employee['payroll_status'], 'Weekly day off' => Employees::WEEK_OFF[$employee['week_off']], 'Monthly off' => Employees::monthlyOffLabel($employee), 'Assets' => $employee['assets']],
+        'Employment' => Employees::employmentLabel($employee), 'Payroll status' => $employee['payroll_status'], 'Weekly day off' => Employees::WEEK_OFF[$employee['week_off']], 'Monthly off' => Employees::monthlyOffLabel($employee), 'Assets' => $employee['assets']],
     'Person' => ['Gender' => $employee['gender'], 'Date of birth' => Clock::displayDate($employee['born_on']),
         "Father's name" => $employee['father_name'], 'Spouse name' => $employee['spouse_name'], 'Phone' => $employee['phone'],
         'E-mail' => $employee['email'], 'Permanent address' => $address('permanent'), 'Current address' => $address('current')],

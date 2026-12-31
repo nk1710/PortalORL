@@ -27,9 +27,9 @@ document.querySelectorAll("tr[data-leave]").forEach((row) => {
   });
 });
 
-// The times are needed only when the times are corrected.
+// The times are needed only when the times are corrected, and the hours per day only for part time.
 document.querySelectorAll("[data-only]").forEach((input) => {
-  const status = input.form.querySelector("[name=status]");
+  const status = input.form.querySelector(`[name=${input.dataset.of || "status"}]`);
   const update = () => {
     const isNeeded = status.value === input.dataset.only;
     input.disabled = !isNeeded;

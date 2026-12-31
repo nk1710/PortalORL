@@ -266,11 +266,12 @@ final class Files
         $facts = [
             ['Name', $details['name'], 'Employee ID', $details['code']],
             ['Designation', $details['designation'], 'Department', $details['department']],
-            ['Joining date', Clock::displayDate($details['joined_on']), 'UAN', $details['uan']],
-            ['Bank account', $details['bank_account'], 'ESIC number', $details['esi_no']],
-            ['Paid days', days($slip['paid_halves']) . ' of ' . days($slip['total_halves']), 'Days worked', days($days['worked'])],
-            ['Paid leave', days($days['leave']), 'Absent or unpaid', days($days['absent'] + $days['late_cut'])],
+            ['Joining date', Clock::displayDate($details['joined_on']), 'Employment', Employees::employmentLabel($details)],
+            ['UAN', $details['uan'], 'ESIC number', $details['esi_no']],
+            ['Bank account', $details['bank_account'], 'Paid days', days($slip['paid_halves']) . ' of ' . days($slip['total_halves'])],
+            ['Days worked', days($days['worked']), 'Absent or unpaid', days($days['absent'] + $days['late_cut'])],
             ['Days off', days($days['off']), 'Holidays', days($days['holidays'])],
+            ['Paid leave', days($days['leave']), 'Leave for absences', days($days['auto_leave'] ?? 0)],
         ];
         $y = 686;
         $page .= Pdf::box(self::MARGIN, $y - 17 * count($facts) - 4, $width, 17 * count($facts) + 8, '0.97 0.98 0.99', '0.85 0.88 0.91');

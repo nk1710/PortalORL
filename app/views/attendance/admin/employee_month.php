@@ -15,6 +15,8 @@ $time = static fn (?string $value): string => $value ? substr($value, 11) : '';
 </div>
 <?= view('attendance/totals', ['total' => $total]) ?>
 <?php if ($total['entered_off'] !== null): ?><p class="text-secondary">The number of days off was entered by hand. The days below have <?= days($total['counted_off']) ?>. It can be changed in the <a href="<?= hr_url("/admin/salary/$month") ?>">salary table</a>.</p><?php endif ?>
+<?php if ($total['entered_holidays'] !== null): ?><p class="text-secondary">The number of holidays was entered by hand. The days below have <?= days($total['counted_holidays']) ?>. It can be changed in the <a href="<?= hr_url("/admin/salary/$month") ?>">salary table</a>.</p><?php endif ?>
+<?php if ($total['auto_leave']): ?><p class="text-secondary"><?= days($total['auto_leave']) ?> absent day(s) of the list below are paid from the leave that was left. It can be changed on the page <a href="<?= hr_url("/admin/leave/$month") ?>">Leave of the month</a>.</p><?php endif ?>
 <?php if ($isFinal): ?><div class="alert alert-info py-2">The salary of this month is final, so the attendance cannot be changed.</div>
 <?php elseif ($chosen): ?>
 <form method="post" action="<?= hr_url("/admin/attendance/{$employee['id']}/correct") ?>" class="panel" id="correct">

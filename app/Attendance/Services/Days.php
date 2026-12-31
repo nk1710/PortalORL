@@ -230,7 +230,7 @@ final class Days
 
     private static function day(array $employee, string $day, array $facts, array $shifts, array $settings): array
     {
-        $result = ['status' => '', 'paid' => 0, 'worked' => 0, 'leave' => 0, 'in' => null, 'out' => null,
+        $result = ['status' => '', 'paid' => 0, 'worked' => 0, 'leave' => 0, 'unpaid_leave' => 0, 'in' => null, 'out' => null,
             'minutes' => 0, 'late' => 0, 'early' => 0, 'extra' => 0, 'extra_halves' => 0, 'shift' => null,
             'holiday' => $facts['holidays'][$day] ?? '', 'is_off' => false,
             'correction' => $facts['corrections'][$day] ?? null];
@@ -277,12 +277,13 @@ final class Days
         }
         $result['leave'] = min($leave['PAID'] ?? 0, 2 - $result['worked']);
         $result['paid'] = $result['worked'] + $result['leave'];
+        $result['unpaid_leave'] = min($leave['UNPAID'] ?? 0, 2 - $result['paid']);
         $today = Clock::today();
         if (!$duties && !$leave && !$correction && $day >= $today) {
             return $result; // nothing is known yet
         }
         // Until the shift must be over, a short time only means that the person is still at work.
-        $length = $result['shift']['minutes'] ?? self::MINUTES_WITHOUT_SHIFT;
+        $length = self::fullDay($employee, $result['shift']);
         $isRunning = !$correction && $duties && $result['minutes'] * 100 < $length * $settings['full_day_percent']
             && time() - strtotime($result['in']) < ($length + 240) * 60;
         $result['status'] = match (true) {
@@ -300,6 +301,13 @@ final class Days
         return $isRunning ? ['early' => 0] + $result : $result;
     }
 
+    /** Minutes of a full day: those agreed with somebody who works part time, or those of the shift. */
+    private static function fullDay(array $employee, ?array $shift): int
+    {
+        return ($employee['employment'] === 'PART' ? $employee['daily_minutes'] : null)
+            ?? $shift['minutes'] ?? self::MINUTES_WITHOUT_SHIFT;
+    }
+
     /** Compares the duties of a day with its shift. */
     private static function measure(array $result, array $duties, array $employee, array $shifts, array $settings): array
     {
@@ -311,7 +319,7 @@ final class Days
             $result['minutes'] += intdiv(strtotime($last) - strtotime($first), 60);
         }
         $shift = $result['shift'] ??= self::nearestShift($shifts, $employee['department_id'], substr($result['in'], 11));
-        $length = $shift['minutes'] ?? self::MINUTES_WITHOUT_SHIFT;
+        $length = self::fullDay($employee, $shift);
         $result['worked'] = match (true) {
             $result['minutes'] === 0 => 0,
             $result['minutes'] * 100 >= $length * $settings['full_day_percent'] => 2,
@@ -319,7 +327,8 @@ final class Days
             default => 0,
         };
         $result['extra'] = max(0, $result['minutes'] - $length);
-        if ($shift) {
+        // Nobody is late for a shift that is not the agreed time of a part-time job.
+        if ($shift && $shift['minutes'] === $length) {
             $begin = strtotime("$day {$shift['starts_at']}");
             $late = intdiv(strtotime($result['in']) - $begin, 60);
             $result['late'] = $late > $settings['grace_minutes'] ? $late : 0;
@@ -439,28 +448,60 @@ final class Days
     }
 
     /**
-     * Adds up a month of many employees, with the days off and the leave that an admin has entered as numbers.
+     * Pays absences from the leave balance.
+     *
+     * @param array $total result of monthTotals()
+     */
+    public static function payFromLeave(array $total, int $halves): array
+    {
+        $halves = max(0, min($halves, $total['coverable']));
+        return array_replace($total, ['leave' => $total['leave'] + $halves, 'paid' => $total['paid'] + $halves,
+            'absent' => $total['absent'] - $halves, 'auto_leave' => $halves]);
+    }
+
+    /**
+     * How long somebody was at work on the days of the last two months that have an in and an out time.
+     *
+     * @return array{int, int} number of days, and their average in minutes
+     */
+    public static function usualMinutes(Db $db, int $employeeId): array
+    {
+        $days = self::between($db, Clock::addDays(Clock::today(), -60), Clock::addDays(Clock::today(), -1), $employeeId);
+        $minutes = array_filter(array_column($days[$employeeId] ?? [], 'minutes'));
+        return [count($minutes), $minutes ? intdiv(array_sum($minutes), count($minutes)) : 0];
+    }
+
+    /**
+     * Adds up a month of many employees, with the days off, the holidays and the leave that an admin has entered as numbers.
      * Without an entered number, everybody who came has the monthly days off of the employee.
      *
      * The paid days are the sum of worked days, days off, holidays and leave, but not more than the days of the month.
      * That is how the salary sheet of the hospital counts: work on a day off or a holiday replaces an absence.
      *
      * @param array<int, array<string, array>> $days result of between() for the whole month
-     * @return array<int, array> employee id => totals; "counted_off" are the days off in the list of days, and
-     *     "has_attendance" is false for somebody who has no punch, no leave and no entry of an admin in the month
+     * Absences that the salary has paid from the leave balance are leave too.
+     *
+     * @return array<int, array> employee id => totals; "counted_off" and "counted_holidays" are those in the list of
+     *     days, "coverable" are the absences that leave could pay, and "has_attendance" is false for somebody who has no
+     *     punch, no leave and no entry of an admin in the month
      */
     public static function monthTotals(Db $db, string $month, array $days, array $settings): array
     {
         $numbers = MonthNumbers::ofMonth($db, $month);
         $employees = array_column($db->all('SELECT id, joined_on, left_on, monthly_offs FROM employees'), null, 'id');
+        $adjusted = array_column($db->all('SELECT employee_id, auto_leave FROM payslips WHERE month = ? AND auto_leave > 0', [$month]),
+            'auto_leave', 'employee_id');
         $totals = [];
         foreach ($days as $id => $own) {
             $total = self::totals($own, $settings);
             $off = $numbers[$id]['days_off'] ?? null;
             $leave = $numbers[$id]['undated_leave'] ?? 0;
             $came = array_filter($own, self::isAttendance(...)) !== [];
-            $total += ['counted_off' => $total['off'], 'entered_off' => $off,
+            $holidays = $numbers[$id]['holidays'] ?? null;
+            $total += ['counted_off' => $total['off'], 'entered_off' => $off, 'counted_holidays' => $total['holidays'],
+                'entered_holidays' => $holidays, 'entered_leave' => $numbers[$id]['undated_leave'] ?? null,
                 'has_attendance' => $leave > 0 || $came];
+            $total['holidays'] = $holidays ?? $total['holidays'];
             $total['off'] = $off ?? ($came
                 ? max($total['off'], 2 * self::monthlyOffs($employees[$id], $month)) : $total['off']);
             $total['leave'] += $leave;
@@ -472,7 +513,10 @@ final class Days
             $total['absent'] = max(0, $total['absent'] + $before - $paid);
             $total['late_cut'] = min($total['late_cut'], $paid);
             $total['paid'] = $paid - $total['late_cut'];
-            $totals[$id] = $total;
+            // Leave without pay was asked for like this, and a missing punch waits for its correction.
+            $total['coverable'] = max(0, $total['absent'] - array_sum(array_map(static fn (array $day): int
+                => $day['status'] === 'MP' ? 2 - $day['paid'] : $day['unpaid_leave'], $own)));
+            $totals[$id] = self::payFromLeave($total, $adjusted[$id] ?? 0);
         }
         return $totals;
     }

@@ -162,6 +162,9 @@ final class SalaryImport
             $dated = Leaves::dated($db, $id)[$month] ?? 0;
             $numbers['undated_leave'] = max(0, $read('leave', 'PAID LEAVE', Leaves::parseDays(...)) - $dated) ?: null;
         }
+        if ($isNumber('holidays')) {
+            $numbers['holidays'] = null; // those of the sheet count, see KEPT
+        }
         MonthNumbers::set($db, $actor, $id, $month, $numbers);
         if ($text['da'] !== '') {
             $kept['da'] = $read('da', 'DA', static fn (mixed $value): int => Validation::money($value, true));

@@ -27,6 +27,8 @@ $sundays = Days::monthlyOffs(['joined_on' => '', 'left_on' => null, 'monthly_off
         <option value="new"<?= selected($employee['department_id'] === 'new') ?>>+ Add a new department</option></select>
       <input class="form-control mt-2" id="new_department" name="new_department" value="<?= e(Request::form('new_department')) ?>" maxlength="<?= Shifts::DEPARTMENT_LENGTH ?>" placeholder="Name of the new department" aria-label="Name of the new department"<?= $employee['department_id'] === 'new' ? '' : ' hidden' ?>></div>
     <?= field('designation', 'Designation', $employee['designation'], ['maxlength' => 100]) ?>
+    <?= choice('employment', 'Full time or part time', Employees::EMPLOYMENT, $employee['employment'], help: 'This is printed on the payslip.' . ($usual[0] ? " The punches of the last {$usual[0]} days show " . hours($usual[1]) . ' hours a day.' : '')) ?>
+    <?= field('daily_hours', 'Agreed hours per day', Request::form('daily_hours', $employee['daily_minutes'] === null ? '' : (string) round($employee['daily_minutes'] / 60, 2)), ['inputmode' => 'decimal', 'maxlength' => 5, 'data-only' => 'PART', 'data-of' => 'employment', 'help' => 'Only for part time, such as 4 or 4.5']) ?>
     <div class="col-md-4"><label class="form-label" for="shift_id">Usual shift</label>
       <select class="form-select" id="shift_id" name="shift_id"><option value="0">Changes: choose by the first punch</option>
         <?php foreach ($shifts as $key => $shift): if (!$shift['active'] && (string) $key !== (string) $employee['shift_id']) { continue; } ?>

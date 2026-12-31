@@ -23,10 +23,13 @@ final class Employees
     public const WEEK_OFF = [7 => 'Any one day of the week', 0 => 'Sunday', 1 => 'Monday', 2 => 'Tuesday',
         3 => 'Wednesday', 4 => 'Thursday', 5 => 'Friday', 6 => 'Saturday'];
     public const GENDERS = ['' => 'Not entered', 'Female' => 'Female', 'Male' => 'Male', 'Other' => 'Other'];
+    public const EMPLOYMENT = ['FULL' => 'Full time', 'PART' => 'Part time'];
+    /** Agreed minutes per day of somebody who works part time. A normal working day has 8 hours. */
+    private const PART_TIME_MINUTES = [60, 479];
     /** Values of a new employee */
     public const BLANK = ['code' => '', 'device_code' => '', 'name' => '', 'branch' => '', 'department_id' => 0,
-        'designation' => '', 'shift_id' => null, 'week_off' => Days::ANY_WEEK_DAY, 'monthly_offs' => null, 'joined_on' => '',
-        'left_on' => null, 'payroll_status' => '', 'gender' => '', 'born_on' => null, 'father_name' => '',
+        'designation' => '', 'employment' => 'FULL', 'daily_minutes' => null, 'shift_id' => null,
+        'week_off' => Days::ANY_WEEK_DAY, 'monthly_offs' => null, 'joined_on' => '', 'left_on' => null, 'payroll_status' => '', 'gender' => '', 'born_on' => null, 'father_name' => '',
         'spouse_name' => '', 'phone' => '', 'email' => '', 'permanent_address' => '', 'permanent_pin' => '',
         'current_address' => '', 'current_pin' => '', 'pan' => '', 'aadhaar' => '', 'has_pf' => 1, 'has_esi' => 1,
         'uan' => '', 'esi_no' => '', 'bank_name' => '', 'bank_account' => '', 'bank_ifsc' => '', 'assets' => '',
@@ -110,6 +113,24 @@ final class Employees
         return $employee['monthly_offs'] === null ? 'As many as the month has Sundays' : "{$employee['monthly_offs']} in a month";
     }
 
+    /** Parses hours per day such as "4", "4.5" or "4:30" into minutes. */
+    public static function parseHours(mixed $value): int
+    {
+        $text = Validation::trim(Validation::string($value));
+        $minutes = preg_match('/^([0-9]{1,2}):([0-5][0-9])$/D', $text, $part) ? $part[1] * 60 + $part[2]
+            : (int) round(Validation::rate(str_replace(',', '.', $text)) * 0.6);
+        [$least, $most] = self::PART_TIME_MINUTES;
+        return $minutes >= $least && $minutes <= $most ? $minutes
+            : throw new BadValue('must be at least 1 and less than 8, because 8 hours a day are full time');
+    }
+
+    /** "Full time", or "Part time, 4.5 hours a day". Payslips from before this was entered have nothing. */
+    public static function employmentLabel(array $values): string
+    {
+        $label = self::EMPLOYMENT[$values['employment'] ?? ''] ?? '';
+        return empty($values['daily_minutes']) ? $label : "$label, " . round($values['daily_minutes'] / 60, 2) . ' hours a day';
+    }
+
     /** The next free number behind the usual letters, such as ORL014. */
     public static function nextCode(Db $db): string
     {
@@ -154,6 +175,10 @@ final class Employees
         } elseif ($values['shift_id'] !== null
                 && (Shifts::all($db)[$values['shift_id']]['department_id'] ?? 0) !== $values['department_id']) {
             $errors[] = 'The usual shift does not belong to this department.';
+        }
+        if (!isset(self::EMPLOYMENT[$values['employment']])
+                || ($values['employment'] === 'PART') !== ($values['daily_minutes'] !== null)) {
+            $errors[] = 'Please enter the agreed hours per day of somebody who works part time.';
         }
         if ($values['left_on'] !== null && $values['left_on'] < $values['joined_on']) {
             $errors[] = 'The last working day is before the joining date.';
