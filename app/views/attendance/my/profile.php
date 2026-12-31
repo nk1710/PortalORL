@@ -3,7 +3,7 @@ use Attendance\Services\Employees;
 use Attendance\Branches;
 use MedCare\Clock;
 $rows = ['Employee ID' => $employee['code'], 'Name' => $employee['name'], 'Branch' => Branches::label($employee['branch']),
-    'Department' => $employee['department'], 'Designation' => $employee['designation'], 'Joining date' => Clock::displayDate($employee['joined_on']),
+    'Department' => $employee['department'], 'Designation' => $employee['designation'], 'Employment' => Employees::employmentLabel($employee), 'Joining date' => Clock::displayDate($employee['joined_on']),
     'Weekly day off' => Employees::WEEK_OFF[$employee['week_off']], 'Monthly off' => Employees::monthlyOffLabel($employee), 'Mobile' => $employee['phone'], 'UAN (PF)' => $employee['uan'],
     'ESIC number' => $employee['esi_no'], 'Bank account' => $employee['bank_account'], 'IFSC' => $employee['bank_ifsc']];
 ?>

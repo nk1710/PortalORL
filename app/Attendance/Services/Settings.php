@@ -31,6 +31,9 @@ final class Settings
         'leave_backdated' => 0,
         'leave_year_start' => 1,
         'leave_carry' => 0,
+        // Absences use up the leave that is left, from this month on
+        'leave_adjusts' => 1,
+        'leave_adjusts_from' => '2026-12',
         // Salary: money in paise, rates in hundredths of a percent
         'salary_days' => 'CALENDAR',
         'off_work_percent' => 0,

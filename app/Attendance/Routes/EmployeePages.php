@@ -6,6 +6,7 @@ namespace Attendance\Routes;
 use Attendance\Month;
 use Attendance\Personal;
 use Attendance\Services\Accounts;
+use Attendance\Services\Days;
 use Attendance\Services\Employees;
 use Attendance\Services\Files;
 use Attendance\Services\Leaves;
@@ -53,6 +54,7 @@ final class EmployeePages
     {
         $isNewDepartment = Request::form('department_id') === self::NEW_DEPARTMENT;
         $shift = $form->int('shift_id', 'Usual shift');
+        $employment = $form->choice('employment', 'Full time or part time', array_keys(Employees::EMPLOYMENT));
         $texts = [];
         foreach (MasterData::LENGTHS as $key => $length) {
             $texts[$key] = $form->text($key, MasterData::COLUMNS[$key]['label'], false, $length);
@@ -65,6 +67,9 @@ final class EmployeePages
             'department_id' => $isNewDepartment ? 0 : $form->int('department_id', 'Department') ?? 0,
             'new_department' => $isNewDepartment
                 ? $form->text('new_department', 'Name of the new department', true, Shifts::DEPARTMENT_LENGTH) : '',
+            'employment' => $employment,
+            'daily_minutes' => $employment === 'PART'
+                ? $form->parsed('daily_hours', 'Agreed hours per day', Employees::parseHours(...)) : null,
             'shift_id' => $shift ?: null,
             'week_off' => $form->parsed('week_off', 'Weekly day off', Validation::int(...), true, 0, 7) ?? 7,
             'monthly_offs' => $form->parsed('monthly_offs', 'Monthly off', Validation::int(...), false, 0, 31),
@@ -132,7 +137,18 @@ final class EmployeePages
         return Web::page('admin/employee', $id === null ? 'New employee' : $employee['name'], [
             'employee' => $employee, 'id' => $id, 'departments' => Shifts::departments($db), 'shifts' => Shifts::all($db),
             'settings' => Settings::all($db), 'salaries' => $id === null ? [] : Employees::salaries($db, $id),
-            'balance' => $id === null ? 0 : Leaves::balance($db, Employees::get($db, $id))]);
+            'balance' => $id === null ? 0 : Leaves::balance($db, Employees::get($db, $id)),
+            'usual' => $id === null ? [0, 0] : Days::usualMinutes($db, $id)]);
+    }
+
+    /** Says when the punches do not fit a part-time job, because the payslip has to show how somebody really works. */
+    private static function checkHours(Db $db, int $id, array $values): void
+    {
+        [$days, $minutes] = $values['employment'] === 'PART' ? Days::usualMinutes($db, $id) : [0, 0];
+        if ($days >= 5 && $minutes > $values['daily_minutes'] + 60) {
+            Shared::flash("{$values['name']} is entered as " . lcfirst(Employees::employmentLabel($values)) . ', but the punches of the last '
+                . "$days days show " . hours($minutes) . ' hours a day. Please check which one is right: it is printed on the payslip.', 'warning');
+        }
     }
 
     public static function edit(Db $db, int $id): Response
@@ -145,6 +161,7 @@ final class EmployeePages
                 $form->check();
                 $db->transaction(static fn () => Employees::update($db, Web::actor(), $id, self::withDepartment($db, $values)));
                 Shared::flash('The changes were saved.');
+                self::checkHours($db, $id, $values);
                 return Web::redirect("/admin/employees/$id");
             } catch (AppError $error) {
                 Shared::flashErrors($error);

@@ -78,7 +78,7 @@ final class PayrollPages
         Payroll::refresh($db);
         $state = Payroll::month($db, $month);
         return Web::page('admin/salary_month', 'Salary ' . Month::name($month), ['month' => $month, 'state' => $state,
-            'employees' => array_column($db->all('SELECT id, has_pf, has_esi FROM employees'), null, 'id'),
+            'employees' => array_column($db->all('SELECT id, has_pf, has_esi, employment, daily_minutes FROM employees'), null, 'id'),
             'numbers' => MonthNumbers::ofMonth($db, $month), 'holidays' => Files::holidayText($db, $month, self::branch()),
             'settings' => Settings::all($db), 'branch' => self::branch(), 'slips' => Payroll::slips($db, $month, self::branch()),
             'without' => $state ? Payroll::withoutPayslip($db, $month, self::branch()) : [],
@@ -107,13 +107,14 @@ final class PayrollPages
         }
         $names = array_column($db->all('SELECT id, name FROM employees'), 'name', 'id');
         $daysOff = TableForm::numbers('off', $names, 'monthly off', Leaves::parseDays(...));
+        $holidays = TableForm::numbers('holidays', $names, 'holidays', Leaves::parseDays(...));
         $paidDays = TableForm::numbers('paid', $names, 'paid days', Leaves::parseDays(...));
         $gross = TableForm::numbers('gross', $names, 'monthly gross', Validation::money(...));
         $empty = array_search(null, $gross, true);
         if ($empty !== false) {
             throw new ValidationError("{$names[$empty]}: the monthly gross is empty.");
         }
-        $fixed = Payroll::saveTable($db, Web::actor(), $month, $choices, $daysOff, $gross, $paidDays);
+        $fixed = Payroll::saveTable($db, Web::actor(), $month, $choices, $daysOff, $gross, $paidDays, $holidays);
         Shared::flash('The changes were saved, and the salary was calculated again.');
         if ($fixed) {
             Shared::flash('The paid days of these employees were entered by hand, so they stay: ' . implode(', ', $fixed)

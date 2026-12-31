@@ -1,5 +1,6 @@
 <?php
 use Attendance\Month;
+use Attendance\Services\Employees;
 use Attendance\Services\Files;
 use Attendance\Services\Payroll;
 use Attendance\Branches;
@@ -9,8 +10,8 @@ use MedCare\Units;
 $isFinal = ($state['status'] ?? '') === 'FINAL';
 $address = "/admin/salary/$month";
 $sum = static fn (string $key): int => array_sum(array_column($slips, $key));
-$person = static fn (string $code, string $department, string $branch): string
-    => '<div class="small text-secondary">' . e(implode(' · ', array_filter([$code, $department, $branch]))) . '</div>';
+$person = static fn (string ...$texts): string
+    => '<div class="small text-secondary">' . e(implode(' · ', array_filter($texts))) . '</div>';
 $form = new TableForm();
 $tick = static fn (string $key, string $label, int $id, string $name): string => '<input class="form-check-input me-1" type="checkbox" name="'
     . $key . '[]" value="' . $id . '" aria-label="' . $label . ' of ' . e($name) . '"' . $form->ticked($key, $id, (bool) $employees[$id]["has_$key"]) . '>';
@@ -52,7 +53,8 @@ $daysInput = static fn (string $key, string $label, int $id, string $name, ?int 
 <div class="panel d-flex flex-wrap align-items-center gap-3">
   <div class="flex-grow-1 salary-help"><strong>Change the salary, the days, PF and ESIC in the table. Then press Save.</strong>
     <div class="form-text mt-0"><strong>Monthly gross:</strong> a new amount counts from this month on, until you change it again.
-      <strong>Monthly off:</strong> the grey number is that of the employee, or as many as the month has Sundays. <strong>Paid days:</strong> the grey number was counted from the attendance. Type the right number for this month, or clear the box to count again.
+      <strong>Monthly off:</strong> the grey number is that of the employee, or as many as the month has Sundays. <strong>Holidays:</strong> the grey number is from the list of holidays. Type more or fewer for one employee.
+      <strong>Leave:</strong> <?php if ($settings['leave_adjusts'] && $month >= $settings['leave_adjusts_from']): ?>absent days use up the leave that somebody has left, unless you type the paid days. <?php endif ?>Change it on the page <a href="<?= hr_url("/admin/leave/$month") ?>">Leave of the month</a>. <strong>Paid days:</strong> the grey number was counted from the attendance. Type the right number for this month, or clear the box to count again.
       <strong>PF and ESIC:</strong> tick to deduct, untick to stop, also in later months.
       <?php if ($month < $settings['pf_esi_from']): ?><strong>Nothing is deducted before <?= e(Month::name($settings['pf_esi_from'])) ?>; change this in the settings.</strong><?php endif ?>
       ESIC is only deducted up to a gross of <?= money($settings['esi_limit']) ?>.</div></div>
@@ -63,10 +65,11 @@ $daysInput = static fn (string $key, string $label, int $id, string $name, ?int 
 <div class="panel"><div class="table-responsive"><table class="table align-middle wide-table mb-0">
   <thead><tr><th>Employee</th><th class="num">Monthly gross</th><th class="num">Present</th><th class="num">Monthly off</th><th class="num">Holidays</th><th class="num">Leave</th><th class="num">Paid days</th><th class="num">Net salary</th><th class="num">PF</th><th class="num">ESIC</th><th class="num">Basic</th><th class="num">HRA</th><th class="num">Special</th><th class="num">Extra</th><th class="num">PF (employer)</th><th class="num">ESIC (employer)</th><th class="num">Other deduction</th></tr></thead>
   <?php foreach ($slips as $slip): $days = $slip['details']['days']; $id = $slip['employee_id']; $name = $slip['details']['name']; ?>
-  <tr><td><a href="<?= hr_url("/admin/payslips/{$slip['id']}") ?>"><?= e($name) ?></a><?= $person($slip['details']['code'], $slip['details']['department'], Payroll::branchLabel($slip)) ?></td>
+  <tr><td><a href="<?= hr_url("/admin/payslips/{$slip['id']}") ?>"><?= e($name) ?></a><?= $person($slip['details']['code'], $slip['details']['department'], Payroll::branchLabel($slip), $employees[$id]['employment'] === 'PART' ? Employees::employmentLabel($employees[$id]) : '') ?></td>
     <td class="num"><?= $isFinal ? money($slip['gross']) : $grossInput($id, $name, $slip['gross']) ?></td><td class="num"><?= days($days['worked']) ?></td>
     <td class="num"><?= $isFinal ? days($days['off']) : $daysInput('off', 'Monthly off', $id, $name, $numbers[$id]['days_off'] ?? null, $days['off']) ?></td>
-    <td class="num"><?= days($days['holidays']) ?></td><td class="num"><?= days($days['leave']) ?></td>
+    <td class="num"><?= $isFinal ? days($days['holidays']) : $daysInput('holidays', 'Holidays', $id, $name, $numbers[$id]['holidays'] ?? null, $days['holidays']) ?></td>
+    <td class="num"><?= days($days['leave']) ?><?php if ($days['auto_leave'] ?? 0): ?><div class="small text-secondary text-nowrap"><?= days($days['auto_leave']) ?> for absence</div><?php endif ?></td>
     <td class="num text-nowrap"><?php if ($isFinal): ?><?= days($slip['paid_halves']) ?> / <?= days($slip['total_halves']) ?><?php else: ?><div class="paid-days"><?= $daysInput('paid', 'Paid days', $id, $name, $slip['manual_halves'], $days['paid']) ?> / <?= Month::days($month) ?></div><?php endif ?></td><td class="num"><strong><?= money($slip['net']) ?></strong></td>
     <td class="num text-nowrap"><?= ($isFinal ? '' : $tick('pf', 'PF', $id, $name)) . money_or_dash($slip['pf']) ?></td><td class="num text-nowrap"><?= ($isFinal ? '' : $tick('esi', 'ESIC', $id, $name)) . money_or_dash($slip['esi']) ?></td>
     <td class="num"><?= money($slip['basic_pay']) ?></td><td class="num"><?= money($slip['hra_pay']) ?></td><td class="num"><?= money($slip['special_pay']) ?></td><td class="num"><?= money_or_dash($slip['extra_pay'] + $slip['addition']) ?></td>

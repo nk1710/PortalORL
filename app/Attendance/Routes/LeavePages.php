@@ -38,6 +38,7 @@ final class LeavePages
 
     public static function year(Db $db): Response
     {
+        Payroll::refresh($db); // absences use up leave
         [$branch, $department] = self::filters();
         $year = self::chosenYear(Request::query('year'));
         return Web::page('admin/leave_year', 'Leave register', ['year' => $year, 'branch' => $branch, 'department' => $department,
@@ -47,6 +48,7 @@ final class LeavePages
 
     public static function export(Db $db): Response
     {
+        Payroll::refresh($db);
         $year = self::chosenYear(Request::query('year'));
         return AttendancePages::excel(Files::leaveRegister($year, LeaveRegister::year($db, $year, ...self::filters())),
             "leave-register-$year");
@@ -59,6 +61,10 @@ final class LeavePages
         if ($month > Month::current()) {
             return Web::redirect('/admin/leave/' . Month::current());
         }
+        if (Request::method() !== 'POST') {
+            Payroll::refresh($db);
+        }
+        $settings = Settings::all($db);
         $rows = LeaveRegister::month($db, $month, $branch, $department);
         if (Request::method() === 'POST') {
             try {
@@ -70,6 +76,7 @@ final class LeavePages
         }
         return Web::page('admin/leave_month', 'Leave of ' . Month::name($month), ['month' => $month, 'branch' => $branch,
             'department' => $department, 'departments' => Shifts::departments($db), 'rows' => $rows,
+            'adjusts' => $settings['leave_adjusts'] && $month >= $settings['leave_adjusts_from'],
             'status' => Payroll::month($db, $month)['status'] ?? '']);
     }
 

@@ -6,7 +6,7 @@ use Attendance\Services\Leaves;
 <div class="row g-3 mb-3">
   <div class="col-sm-5 col-lg-3"><div class="tile"><div class="label">Paid leave left</div><div class="value"><?= days($balance) ?> days</div></div></div>
   <div class="col-sm-7 col-lg-9"><div class="tile text-secondary">You get <?= days($settings['leave_per_month']) ?> days of paid leave per month<?= $eligible > Month::current()
-      ? ', starting in <strong>' . e(Month::name($eligible)) . '</strong>' : '' ?>. Days off and holidays do not use up your leave.</div></div>
+      ? ', starting in <strong>' . e(Month::name($eligible)) . '</strong>' : '' ?>. Days off and holidays do not use up your leave.<?= $settings['leave_adjusts'] ? ' Absent days without a request use up the leave that is left.' : '' ?></div></div>
 </div>
 <form method="post" class="panel">
   <?= csrf() ?>

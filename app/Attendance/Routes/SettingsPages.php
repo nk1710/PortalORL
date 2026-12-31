@@ -52,6 +52,8 @@ final class SettingsPages
                     'count_days' => $form->choice('count_days', 'What is a full day', array_keys(Days::COUNTED_BY)),
                     'salary_days' => $form->choice('salary_days', 'Days of a month', array_keys(Payroll::SALARY_DAYS)),
                     'leave_backdated' => (int) ($form->choice('leave_backdated', 'Leave of the first months', ['0', '1'])),
+                    'leave_adjusts' => (int) ($form->choice('leave_adjusts', 'Absent days', ['0', '1'])),
+                    'leave_adjusts_from' => $form->parsed('leave_adjusts_from', 'First month that uses up leave', Month::parse(...)),
                     'leave_per_month' => $form->parsed('leave_per_month', 'Leave per month', Leaves::parseDays(...)),
                     'leave_carry' => $form->parsed('leave_carry', 'Leave for the next year', Leaves::parseDays(...)),
                     'pf_ceiling' => $form->money('pf_ceiling', 'PF limit'), 'esi_limit' => $form->money('esi_limit', 'ESIC limit')];

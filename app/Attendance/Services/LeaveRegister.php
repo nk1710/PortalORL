@@ -65,9 +65,10 @@ final class LeaveRegister
 
     /**
      * One row for everybody who worked in the month. "dated" is the leave of approved requests, which is a part of
-     * "taken". "entered" is the balance that an admin has entered, or null when it follows from the rules.
+     * "taken", and "adjusted" are absences that were paid from the balance. "entered" and "undated" are the balance and
+     * the leave without dates that an admin has entered, or null when they follow from the rules.
      *
-     * @return list<array{employee: array, has: int|null, entered: int|null, dated: int, taken: int}>
+     * @return list<array{employee: array, has: int|null, entered: int|null, dated: int, adjusted: int, undated: int|null, taken: int}>
      */
     public static function month(Db $db, string $month, string $branch = '', int $department = 0): array
     {
@@ -78,6 +79,7 @@ final class LeaveRegister
                 $id = $employee['id'];
                 $rows[] = ['employee' => $employee, 'has' => Leaves::months($db, $employee, $month)[$month]['has'] ?? null,
                     'entered' => $numbers[$id]['leave_balance'] ?? null, 'dated' => Leaves::dated($db, $id)[$month] ?? 0,
+                    'adjusted' => Leaves::adjusted($db, $id)[$month] ?? 0, 'undated' => $numbers[$id]['undated_leave'] ?? null,
                     'taken' => Leaves::taken($db, $id)[$month] ?? 0];
             }
         }
@@ -88,7 +90,7 @@ final class LeaveRegister
      * Enters the leave of a month for many employees, see MonthNumbers::save() for the result.
      *
      * @param array<int, array{has?: int|null, taken?: int|null}> $entries employee id => what somebody has (null follows
-     *     the rules) and has taken (null counts only the approved requests). A missing key changes nothing.
+     *     the rules) and has taken (null counts the approved requests and the absences). A missing key changes nothing.
      */
     public static function saveMonth(Db $db, Actor $actor, string $month, array $entries): array
     {
@@ -103,7 +105,7 @@ final class LeaveRegister
                             . ' day(s) of leave were approved as a request in ' . Month::name($month)
                             . '. Please take the request back instead of entering less.';
                     }
-                    $numbers[$id]['undated_leave'] = $undated ?: null;
+                    $numbers[$id]['undated_leave'] = $entry['taken'] === null ? null : $undated;
                 }
             }
             if ($errors) {
@@ -237,10 +239,13 @@ final class LeaveRegister
                     $dated[] = $employee['name'];
                     $taken = $requested;
                 }
-                if (!$isFinal) {
-                    $entries[$id]['taken'] = $taken;
-                } elseif ($taken !== (Leaves::taken($db, $id)[$month] ?? 0)) {
-                    $final[] = $employee['name'];
+                // The same number changes nothing, so absences that use up leave are still counted.
+                if ($taken !== (Leaves::taken($db, $id)[$month] ?? 0)) {
+                    if ($isFinal) {
+                        $final[] = $employee['name'];
+                    } else {
+                        $entries[$id]['taken'] = $taken;
+                    }
                 }
             }
             if ($has !== null && $has !== (Leaves::months($db, $employee, $month)[$month]['has'] ?? null)) {

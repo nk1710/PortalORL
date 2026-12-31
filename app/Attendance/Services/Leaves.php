@@ -41,14 +41,58 @@ final class Leaves
             . "AND r.status = 'APPROVED' GROUP BY 1", [$employeeId]), 'halves', 'month');
     }
 
-    /** All paid leave that was taken, with and without dates. @return array<string, int> month => halves */
-    public static function taken(Db $db, int $employeeId): array
+    /**
+     * Absences that the salary has paid from the balance, see available().
+     *
+     * @param string|null $before only those before this month, and those of final months
+     * @return array<string, int> month => halves
+     */
+    public static function adjusted(Db $db, int $employeeId, ?string $before = null): array
+    {
+        return array_column($db->all('SELECT p.month, p.auto_leave AS halves FROM payslips p JOIN pay_months m '
+            . 'ON m.month = p.month WHERE p.employee_id = ? AND p.auto_leave > 0 '
+            . "AND (? IS NULL OR p.month < ? OR m.status = 'FINAL')", [$employeeId, $before, $before]), 'halves', 'month');
+    }
+
+    /**
+     * All paid leave that was taken: with dates, without dates, and for absences.
+     *
+     * @param string|null $before see adjusted()
+     * @return array<string, int> month => halves
+     */
+    public static function taken(Db $db, int $employeeId, ?string $before = null): array
     {
         $taken = self::dated($db, $employeeId);
         foreach (MonthNumbers::ofEmployee($db, $employeeId) as $month => $numbers) {
             $taken[$month] = ($taken[$month] ?? 0) + ($numbers['undated_leave'] ?? 0);
         }
+        foreach (self::adjusted($db, $employeeId, $before) as $month => $halves) {
+            $taken[$month] = ($taken[$month] ?? 0) + $halves;
+        }
         return array_filter($taken);
+    }
+
+    /**
+     * How much of an absence the balance can pay. Leave that was approved or entered for this or a later month comes
+     * first, so its balance does not fall below zero.
+     *
+     * @param int $absent halves
+     */
+    public static function available(Db $db, array $employee, string $month, int $absent): int
+    {
+        $last = max([$month, ...array_keys(self::taken($db, $employee['id'], $month))]);
+        $balances = static fn (int $halves): array => array_filter(
+            self::balances($db, $employee, $last, [$month => $halves], $month),
+            static fn (string $key): bool => $key >= $month, ARRAY_FILTER_USE_KEY);
+        $before = $balances(0);
+        for ($halves = min($absent, $before[$month] ?? 0); $halves > 0; $halves--) {
+            $worse = array_filter($balances($halves),
+                static fn (int $left, string $key): bool => $left < min(0, $before[$key]), ARRAY_FILTER_USE_BOTH);
+            if (!$worse) {
+                return $halves;
+            }
+        }
+        return 0;
     }
 
     /**
@@ -58,13 +102,14 @@ final class Leaves
      * entered for a month replaces the calculated one, and the later months continue from it.
      *
      * @param array<string, int> $extra month => halves that would be taken in addition
+     * @param string|null $before see adjusted()
      * @return array<string, array{has: int, taken: int}> month => halves
      */
-    public static function months(Db $db, array $employee, string $until, array $extra = []): array
+    public static function months(Db $db, array $employee, string $until, array $extra = [], ?string $before = null): array
     {
         $settings = Settings::all($db);
         $entered = array_filter(array_column(MonthNumbers::ofEmployee($db, $employee['id']), 'leave_balance', 'month'), is_int(...));
-        $taken = self::taken($db, $employee['id']);
+        $taken = self::taken($db, $employee['id'], $before);
         $joined = substr($employee['joined_on'], 0, 7);
         $eligible = Month::add($joined, $settings['leave_wait_months']);
         $left = 0;
@@ -89,12 +134,13 @@ final class Leaves
      * Balance at the end of every month until $until.
      *
      * @param array<string, int> $extra month => halves that would be taken in addition
+     * @param string|null $before see adjusted()
      * @return array<string, int> month => halves
      */
-    public static function balances(Db $db, array $employee, string $until, array $extra = []): array
+    public static function balances(Db $db, array $employee, string $until, array $extra = [], ?string $before = null): array
     {
         return array_map(static fn (array $month): int => $month['has'] - $month['taken'],
-            self::months($db, $employee, $until, $extra));
+            self::months($db, $employee, $until, $extra, $before));
     }
 
     public static function balance(Db $db, array $employee): int
@@ -115,7 +161,10 @@ final class Leaves
         return $days;
     }
 
-    /** Throws when the paid leave of these days is more than the balance. Nothing may become negative later either. */
+    /**
+     * Throws when the paid leave of these days is more than the balance. Nothing may become negative later either.
+     * Leave that open months have used for absences does not count: a request comes first, and they get what is left.
+     */
     private static function requireBalance(Db $db, array $employee, array $days): void
     {
         $extra = [];
@@ -127,8 +176,8 @@ final class Leaves
             return;
         }
         $first = min(array_keys($extra));
-        $until = max([...array_keys(self::taken($db, $employee['id'])), ...array_keys($extra)]);
-        $affected = static fn (array $extra): array => array_filter(self::balances($db, $employee, $until, $extra),
+        $until = max([...array_keys(self::taken($db, $employee['id'], '')), ...array_keys($extra)]);
+        $affected = static fn (array $extra): array => array_filter(self::balances($db, $employee, $until, $extra, ''),
             static fn (string $month): bool => $month >= $first, ARRAY_FILTER_USE_KEY);
         $after = $affected($extra);
         if (!$after || min($after) < 0) {

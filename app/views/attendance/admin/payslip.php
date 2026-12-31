@@ -1,5 +1,6 @@
 <?php
 use Attendance\Month;
+use Attendance\Services\Employees;
 use Attendance\Services\Files;
 use Attendance\Services\Payroll;
 use MedCare\Units;
@@ -9,11 +10,11 @@ $details = $slip['details'];
 $tables = [['Earnings', $earnings, 'Total earnings', $slip['earnings']], ['Deductions', $deductions, 'Total deductions', $slip['deductions']]];
 $amount = static fn (int $paise): string => $paise ? Units::rupees($paise) : '';
 ?>
-<div class="page-head"><div><h1><?= e($details['name']) ?></h1><span class="text-secondary"><?= e(implode(' · ', array_filter([$details['code'], $details['designation'], Payroll::branchLabel($slip)]))) ?></span></div>
+<div class="page-head"><div><h1><?= e($details['name']) ?></h1><span class="text-secondary"><?= e(implode(' · ', array_filter([$details['code'], $details['designation'], Employees::employmentLabel($details), Payroll::branchLabel($slip)]))) ?></span></div>
   <div class="d-flex gap-2"><a class="btn btn-outline-primary" href="<?= hr_url("/admin/salary/{$slip['month']}") ?>">Back to <?= e(Month::name($slip['month'])) ?></a>
     <a class="btn btn-primary" href="<?= hr_url("/admin/payslips/{$slip['id']}/pdf") ?>">Payslip PDF</a></div></div>
 <div class="panel">
-  <p>Paid days: <strong><?= days($slip['paid_halves']) ?> of <?= days($slip['total_halves']) ?></strong> · Worked <?= days($details['days']['worked']) ?> · Paid leave <?= days($details['days']['leave']) ?> · Days off <?= days($details['days']['off']) ?> · Holidays <?= days($details['days']['holidays']) ?> · Absent <?= days($details['days']['absent']) ?><?= $details['days']['late_cut'] ? ' · Cut for being late ' . days($details['days']['late_cut']) : '' ?>
+  <p>Paid days: <strong><?= days($slip['paid_halves']) ?> of <?= days($slip['total_halves']) ?></strong> · Worked <?= days($details['days']['worked']) ?> · Paid leave <?= days($details['days']['leave']) ?><?= ($details['days']['auto_leave'] ?? 0) ? ' (' . days($details['days']['auto_leave']) . ' for absence)' : '' ?> · Days off <?= days($details['days']['off']) ?> · Holidays <?= days($details['days']['holidays']) ?> · Absent <?= days($details['days']['absent']) ?><?= $details['days']['late_cut'] ? ' · Cut for being late ' . days($details['days']['late_cut']) : '' ?>
     · <a href="<?= e(hr_url("/admin/attendance/{$slip['employee_id']}", ['month' => $slip['month']])) ?>">Attendance</a></p>
   <div class="row g-4"><?php foreach ($tables as [$title, $lines, $totalLabel, $total]): ?>
     <div class="col-md-6"><table class="table mb-0"><thead><tr><th><?= $title ?></th><th></th></tr></thead>

@@ -10,14 +10,16 @@ use MedCare\Services\Audit;
 use MedCare\ValidationError;
 
 /**
- * Numbers that an admin enters for a month by hand, in halves: days off, paid leave without dates,
+ * Numbers that an admin enters for a month by hand, in halves: days off, holidays, paid leave without dates,
  * and the leave balance. Without a number (null), it follows from the attendance and the rules.
+ *
+ * Paid leave that is entered, also none (0), stays. Without a number, absences use up the leave that is left.
  */
 final class MonthNumbers
 {
-    private const BLANK = ['days_off' => null, 'undated_leave' => null, 'leave_balance' => null];
+    private const BLANK = ['days_off' => null, 'holidays' => null, 'undated_leave' => null, 'leave_balance' => null];
     /** These change the salary, so they cannot change when the month is final. */
-    private const PAID = ['days_off' => 1, 'undated_leave' => 1];
+    private const PAID = ['days_off' => 1, 'holidays' => 1, 'undated_leave' => 1];
 
     /** @return array<int, array<string, int|null>> employee id => numbers */
     public static function ofMonth(Db $db, string $month): array
@@ -38,7 +40,7 @@ final class MonthNumbers
         $values = array_intersect_key($values, self::BLANK);
         return $db->transaction(static function () use ($db, $actor, $employeeId, $month, $values): bool {
             $employee = Employees::get($db, $employeeId);
-            $old = $db->row('SELECT days_off, undated_leave, leave_balance FROM month_numbers WHERE employee_id = ? AND month = ?',
+            $old = $db->row('SELECT days_off, holidays, undated_leave, leave_balance FROM month_numbers WHERE employee_id = ? AND month = ?',
                 [$employeeId, $month]) ?? self::BLANK;
             $changed = array_filter($values, static fn (?int $value, string $key): bool => $old[$key] !== $value,
                 ARRAY_FILTER_USE_BOTH);
