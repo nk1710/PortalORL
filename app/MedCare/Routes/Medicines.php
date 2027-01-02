@@ -9,6 +9,7 @@ use MedCare\Db;
 use MedCare\FormReader;
 use MedCare\Page;
 use MedCare\Services\Audit;
+use MedCare\Services\MedicineRequests;
 use MedCare\Services\Products;
 use MedCare\Services\Schedules;
 use MedCare\Services\Stock;
@@ -18,9 +19,10 @@ use MedCare\Web;
 use Portal\Request;
 use Portal\Response;
 
-/** Medicine list, create, edit, batches and expired stock. */
+/** Medicine list, create, edit, batches and expired stock. What staff change waits for a manager or an admin. */
 final class Medicines
 {
+    private const SENT = 'Sent to your manager. The medicine really changes only when the manager or an admin approves it.';
     private const VIEWS = ['' => 'All medicines', 'low' => 'Low stock', 'expiring' => 'Expiring in 30 days',
         'incomplete' => 'Missing details'];
 
@@ -111,6 +113,7 @@ final class Medicines
         $product = Products::get($db, $id);
         return Web::page($db, 'medicines/detail', $product['name'], [
             'product' => $product, 'batches' => Stock::batchesOf($db, $id),
+            'requests' => MedicineRequests::pendingFor($db, $id),
             'ledger' => Page::ofQuery($db, Stock::ledger($id)),
         ]);
     }
@@ -120,9 +123,20 @@ final class Medicines
         $product = Products::get($db, $id);
         if (Request::method() === 'POST') {
             try {
-                $changed = Products::update($db, Web::actor(), $id, self::readForm($db),
-                    Request::form('admin_pin'), Request::form('reason'), Request::has('update_batches'));
-                Web::flash($changed ? 'Changes saved.' : 'Nothing was changed.');
+                $data = self::readForm($db);
+                if (Web::isManager()) {
+                    $changed = Products::update($db, Web::actor(), $id, $data, Request::form('admin_pin'),
+                        Request::form('reason'), Request::has('update_batches'));
+                } else {
+                    // The form of staff shows the MRP, but does not send it.
+                    $changed = MedicineRequests::askForDetails($db, Web::actor(), $id,
+                        ['mrp' => $product['mrp']] + $data, Request::form('reason'), Request::has('update_batches'));
+                }
+                Web::flash(match (true) {
+                    !$changed => 'Nothing was changed.',
+                    Web::isManager() => 'Changes saved.',
+                    default => self::SENT,
+                });
                 return Web::redirect("/medicines/$id");
             } catch (AppError $error) {
                 Web::flashErrors($error);
@@ -130,7 +144,30 @@ final class Medicines
         }
         $own = Stock::countOwnPrices($db, $id);
         return Web::page($db, 'medicines/form', 'Edit medicine', ['product' => $product, 'own_prices' => $own,
-            'unknown_prices' => Products::unknownPrices($product, $own), 'schedules' => Schedules::names($db)]);
+            'unknown_prices' => Products::unknownPrices($product, $own), 'schedules' => Schedules::names($db),
+            'requests' => MedicineRequests::pendingFor($db, $id)]);
+    }
+
+    /** Changes of medicines that staff asked for: all of the branch, or for staff their own. */
+    public static function requests(Db $db): Response
+    {
+        $page = Page::ofQuery($db, MedicineRequests::search(Web::isManager() ? null : Web::actor()->id));
+        $items = array_map(static function (array $row) use ($db): array {
+            $item = MedicineRequests::decoded($row);
+            return $item + ['needs_pin' => $item['status'] === 'PENDING' && MedicineRequests::needsPin($db, $item)];
+        }, $page->items);
+        return Web::page($db, 'medicines/requests', 'Medicine requests',
+            ['page' => $page, 'items' => $items, 'waiting' => Web::waiting($db)]);
+    }
+
+    public static function decide(Db $db, int $id): Response
+    {
+        $isApproved = Request::form('decision') === 'approve';
+        return Web::run(static fn () => $isApproved
+            ? MedicineRequests::approve($db, Web::actor(), $id, Request::form('answer'), Request::form('admin_pin'))
+            : MedicineRequests::reject($db, Web::actor(), $id, Request::form('answer')),
+            $isApproved ? 'Approved. The medicine is changed.' : 'Rejected. The medicine was not changed.',
+            '/requests/medicines');
     }
 
     /** What was changed on medicines, and by whom. */
@@ -148,8 +185,9 @@ final class Medicines
             $form = new FormReader();
             $expiry = $form->parsed('expiry_date', 'Expiry date', Validation::expiry(...));
             $form->check();
-            Stock::setExpiry($db, Web::actor(), $batchId, $expiry);
-        }, 'Expiry date saved.', "/medicines/{$batch['product_id']}");
+            Web::isManager() ? Stock::setExpiry($db, Web::actor(), $batchId, $expiry)
+                : MedicineRequests::askForExpiry($db, Web::actor(), $batchId, $expiry);
+        }, Web::isManager() ? 'Expiry date saved.' : self::SENT, "/medicines/{$batch['product_id']}");
     }
 
     public static function adjust(Db $db, int $batchId): Response

@@ -4,7 +4,7 @@ use MedCare\Web;
 
 $badges = ['PENDING' => 'text-bg-warning', 'APPROVED' => 'text-bg-success', 'REJECTED' => 'text-bg-secondary'];
 ?>
-<div class="page-head"><h1>Bill requests</h1></div>
+<?= view('medcare/request_tabs', ['waiting' => $waiting, 'active' => '/requests']) ?>
 <div class="panel">
   <?php if (!Web::isManager()): ?><p class="text-secondary">Your requests to correct, return or cancel a bill. To make one, open the bill.</p><?php endif ?>
   <?php if ($page->items): ?>

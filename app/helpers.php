@@ -150,12 +150,15 @@ function field(string $name, string $label, mixed $value = '', array $options = 
         . ($options['help'] ? '<div class="form-text">' . e($options['help']) . '</div>' : '') . '</div>';
 }
 
-/** PIN and reason. Hidden ones are shown by the scripts when a protected value changes. */
-function pin_fields(bool $hidden = false): string
+/**
+ * PIN and reason. Hidden ones are shown by the scripts when a protected value changes.
+ * Without $withPin it asks only for the reason, because somebody else enters the PIN later.
+ */
+function pin_fields(bool $hidden = false, bool $withPin = true): string
 {
     return '<div class="pin-box"' . ($hidden ? ' hidden' : '') . '><div class="row g-3">'
-        . field('admin_pin', 'Admin PIN', '', ['type' => 'password', 'required' => !$hidden,
-            'inputmode' => 'numeric', 'pattern' => '[0-9]{4,8}', 'title' => '4 to 8 digits', 'autocomplete' => 'off'])
+        . ($withPin ? field('admin_pin', 'Admin PIN', '', ['type' => 'password', 'required' => !$hidden,
+            'inputmode' => 'numeric', 'pattern' => '[0-9]{4,8}', 'title' => '4 to 8 digits', 'autocomplete' => 'off']) : '')
         . field('reason', 'Reason for this change', Portal\Request::form('reason'), ['required' => !$hidden,
             'width' => 'col-md-8', 'minlength' => 3, 'maxlength' => 300])
         . '</div></div>';

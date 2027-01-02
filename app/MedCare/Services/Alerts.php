@@ -12,16 +12,18 @@ use Portal\Paths;
  * News that open pages show as a popup, taken from the audit log.
  *
  * An admin sees what everybody else changed in every branch, a manager the new requests
- * and what staff changed on medicines, and staff the answers to their own requests.
+ * and the medicines that staff added, and staff the answers to their own requests.
  */
 final class Alerts
 {
     private const LIMIT = 10;
-    private const ADDRESSES = ['bill' => '/billing/%d', 'bill_request' => '/requests', 'purchase' => '/purchases/%d',
+    private const ADDRESSES = ['bill' => '/billing/%d', 'bill_request' => '/requests', 'medicine_request' => '/requests/medicines', 'purchase' => '/purchases/%d',
         'product' => '/medicines/%d', 'batch' => '/medicines/%d',
         'expense' => '/expenses', 'bank_deposit' => '/bank-deposits'];
-    private const REQUEST_TITLES = ['REQUEST' => 'New bill request', 'APPROVE' => 'Bill request approved',
-        'REJECT' => 'Bill request rejected'];
+    private const REQUEST_TITLES = ['bill_request REQUEST' => 'New bill request',
+        'bill_request APPROVE' => 'Bill request approved', 'bill_request REJECT' => 'Bill request rejected',
+        'medicine_request REQUEST' => 'Medicine change to approve',
+        'medicine_request APPROVE' => 'Medicine change approved', 'medicine_request REJECT' => 'Medicine change rejected'];
 
     /** The last entry that each user has seen. It is kept outside the branch data, which a restore replaces. */
     private static function seenDb(): Db
@@ -65,10 +67,14 @@ final class Alerts
         return match ($user['role']) {
             'ADMIN' => ['1 = 1', []],
             'MANAGER' => ["((entity = 'bill_request' AND action = 'REQUEST' AND CAST(entity_id AS INTEGER) IN "
-                . "(SELECT id FROM bill_requests WHERE status = 'PENDING')) OR (entity IN ('product', 'batch') "
+                . "(SELECT id FROM bill_requests WHERE status = 'PENDING')) OR (entity = 'medicine_request' "
+                . "AND action = 'REQUEST' AND CAST(entity_id AS INTEGER) IN (SELECT id FROM medicine_requests "
+                . "WHERE status = 'PENDING')) OR (entity IN ('product', 'batch') "
                 . "AND user_id IN (SELECT id FROM users WHERE role = 'STAFF')))", []],
-            default => ["entity = 'bill_request' AND action IN ('APPROVE', 'REJECT') AND CAST(entity_id AS INTEGER) IN "
-                . '(SELECT id FROM bill_requests WHERE created_by = ?)', [$user['id']]],
+            default => ["action IN ('APPROVE', 'REJECT') AND ((entity = 'bill_request' AND CAST(entity_id AS INTEGER) IN "
+                . "(SELECT id FROM bill_requests WHERE created_by = ?)) OR (entity = 'medicine_request' "
+                . 'AND CAST(entity_id AS INTEGER) IN (SELECT id FROM medicine_requests WHERE created_by = ?)))',
+                [$user['id'], $user['id']]],
         };
     }
 
@@ -105,8 +111,7 @@ final class Alerts
     {
         $address = self::ADDRESSES[$entry['entity']] ?? null;
         return [
-            'title' => ($entry['entity'] === 'bill_request' ? self::REQUEST_TITLES[$entry['action']] ?? null : null)
-                ?? Audit::title($entry),
+            'title' => self::REQUEST_TITLES["{$entry['entity']} {$entry['action']}"] ?? Audit::title($entry),
             'who' => $entry['username'] . ' · ' . Branches::label($slug) . ' · '
                 . Clock::displayDatetime($entry['created_at']),
             'text' => mb_strimwidth(implode(', ', Audit::describe($entry)), 0, 220, '…'),

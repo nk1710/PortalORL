@@ -51,6 +51,8 @@ final class App
         ['POST', '/billing/{id}/cancel', self::USER, [BillChanges::class, 'cancel']],
         ['GET', '/requests', self::USER, [BillChanges::class, 'requests']],
         ['POST', '/requests/{id}', self::MANAGER, [BillChanges::class, 'decide']],
+        ['GET', '/requests/medicines', self::USER, [Medicines::class, 'requests']],
+        ['POST', '/requests/medicines/{id}', self::MANAGER, [Medicines::class, 'decide']],
         ['GET', '/b/{link}', self::PUBLIC, [Bills::class, 'openLink']],
 
         ['GET', '/alerts', self::USER, [AlertPages::class, 'index']],

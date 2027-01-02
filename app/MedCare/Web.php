@@ -152,6 +152,13 @@ final class Web
         return $messages;
     }
 
+    /** @return array{bills: int, medicines: int} requests that wait for the decision of this user */
+    public static function waiting(Db $db): array
+    {
+        return self::isManager() ? ['bills' => Services\BillRequests::countPending($db),
+            'medicines' => Services\MedicineRequests::countPending($db)] : ['bills' => 0, 'medicines' => 0];
+    }
+
     /** Renders a view of app/views/medcare inside the layout. */
     public static function page(Db $db, string $view, string $title, array $data = [], int $status = 200): Response
     {
@@ -159,7 +166,7 @@ final class Web
         $content = view("medcare/$view", $data + ['store' => $store, 'today' => Clock::today()]);
         return new Response(view('medcare/layout',
             ['title' => $title, 'content' => $content, 'store' => $store,
-                'pending' => self::isManager() ? Services\BillRequests::countPending($db) : 0]), $status);
+                'pending' => array_sum(self::waiting($db))]), $status);
     }
 
     public static function redirect(string $path, array $query = []): Response

@@ -115,17 +115,27 @@ final class Stock
         return ['medicine' => $batch['product_name'], 'batch_no' => $batch['batch_no']];
     }
 
-    /** Fills in a missing expiry date. A date that is already known cannot be changed. */
-    public static function setExpiry(Db $db, Actor $actor, int $batchId, string $expiryDate): void
+    public static function checkUndated(array $batch): void
     {
-        $db->transaction(static function () use ($db, $actor, $batchId, $expiryDate): void {
+        if ($batch['expiry_date']) {
+            throw new ValidationError('This batch already has an expiry date.');
+        }
+    }
+
+    /**
+     * Fills in a missing expiry date. A date that is already known cannot be changed.
+     * $requestedBy is the user who asked for it, when $actor only approved it.
+     */
+    public static function setExpiry(Db $db, Actor $actor, int $batchId, string $expiryDate,
+                                     string $requestedBy = ''): void
+    {
+        $db->transaction(static function () use ($db, $actor, $batchId, $expiryDate, $requestedBy): void {
             $batch = self::getBatch($db, $batchId);
-            if ($batch['expiry_date']) {
-                throw new ValidationError('This batch already has an expiry date.');
-            }
+            self::checkUndated($batch);
             $db->update('batches', $batchId, ['expiry_date' => $expiryDate]);
             Audit::record($db, $actor, 'SET_EXPIRY', 'batch', $batchId,
-                self::label($batch) + ['expiry_date' => ''], ['expiry_date' => $expiryDate]);
+                self::label($batch) + ['expiry_date' => ''],
+                ['expiry_date' => $expiryDate] + ($requestedBy === '' ? [] : ['requested_by' => $requestedBy]));
         });
     }
 

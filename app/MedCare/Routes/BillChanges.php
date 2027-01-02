@@ -99,7 +99,8 @@ final class BillChanges
     public static function requests(Db $db): Response
     {
         return Web::page($db, 'billing/requests', 'Bill requests', [
-            'page' => Page::ofQuery($db, BillRequests::search(Web::isManager() ? null : Web::actor()->id))]);
+            'page' => Page::ofQuery($db, BillRequests::search(Web::isManager() ? null : Web::actor()->id)),
+            'waiting' => Web::waiting($db)]);
     }
 
     public static function decide(Db $db, int $id): Response
