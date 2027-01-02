@@ -137,6 +137,13 @@ final class Stock
             . 'ORDER BY b.expiry_date IS NULL, b.expiry_date, b.id', [$productId]);
     }
 
+    /** Number of batches in stock that do not follow the prices of the medicine. */
+    public static function countOwnPrices(Db $db, int $productId): int
+    {
+        return (int) $db->value('SELECT COUNT(*) FROM batches WHERE product_id = ? '
+            . 'AND (quantity_on_hand > 0 OR loose_quantity > 0) AND (mrp > 0 OR selling_price > 0)', [$productId]);
+    }
+
     /** The batch that the next sale is taken from. */
     public static function nextBatch(Db $db, int $productId): ?array
     {

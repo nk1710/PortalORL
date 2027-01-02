@@ -3,13 +3,16 @@
 declare(strict_types=1);
 
 use MedCare\Actor;
+use MedCare\App;
 use MedCare\AppError;
 use MedCare\Branches;
 use MedCare\Clock;
 use MedCare\Db;
+use MedCare\HttpError;
 use MedCare\PinError;
 use MedCare\Routes\Bills;
 use MedCare\Services\Alerts;
+use MedCare\Services\Audit;
 use MedCare\Services\Backup;
 use MedCare\Services\BillDocument;
 use MedCare\Services\Billing;
@@ -421,6 +424,72 @@ $check('a manager returns without asking', 10000, BillRequests::submit($arjunDb,
     ['quantities' => [$partItem => 1], 'refund_mode' => 'CASH'], 'not needed'));
 $check('too much cannot be returned', ValidationError::class, $error(static fn () => BillRequests::submit($arjunDb,
     $staff, false, $part, BillRequests::RETURN, ['quantities' => [$partItem => 4], 'refund_mode' => 'CASH'], 'all')));
+
+// Staff change medicines, and the manager and the admin hear of it
+$seeAll = static function () use ($arjunDb, $user): void {
+    foreach (['owner', 'boss', 'arjun_staff'] as $name) {
+        Alerts::markSeen($arjunDb, $user($name), Alerts::load($arjunDb, $user($name))['seen']);
+    }
+};
+$seeAll();
+$drops = Products::create($arjunDb, $boss, ['name' => 'Drops'] + Products::BLANK);
+Purchases::record($arjunDb, $staff, 'Supplier', 'DRO', $today, [['product_id' => $drops, 'batch_no' => 'DR',
+    'expiry_date' => $late, 'quantity' => 5, 'purchase_price' => 3000]]);
+$check('a manager hears of no changes of managers', [], $news('boss'));
+$seeAll();
+$dropsData = ['name' => 'Ear drops', 'company' => 'Cipla', 'mrp' => 5000, 'purchase_price' => 4250,
+    'selling_price' => 5000] + Products::BLANK;
+$check('unknown prices need no PIN', true, Products::update($arjunDb, $staff, $drops, $dropsData, updateBatches: true));
+$dropsBatch = static fn (): array => Stock::batchesOf($arjunDb, $drops)[0];
+$check('the stock follows them but keeps its known cost', [5000, 5000, null, 3000],
+    [$dropsBatch()['list_mrp'], $dropsBatch()['rate'], $dropsBatch()['mrp'], $dropsBatch()['purchase_price']]);
+$check('a known price needs the PIN', [PinError::class, PinError::class, ValidationError::class], [
+    $error(static fn () => Products::update($arjunDb, $staff, $drops, ['mrp' => 6000] + $dropsData, '', 'new price')),
+    $error(static fn () => Products::update($arjunDb, $staff, $drops, ['mrp' => null, 'selling_price' => null] + $dropsData,
+        '', 'no price')),
+    $error(static fn () => Products::update($arjunDb, $staff, $drops, ['gst_rate' => 1200] + $dropsData))]);
+$check('unknown prices', [['purchase_price', 'mrp', 'selling_price'], ['purchase_price'], ['purchase_price'], ['mrp'], []], [
+    Products::unknownPrices(Products::BLANK, 0), Products::unknownPrices(Products::BLANK, 1),
+    Products::unknownPrices(['mrp' => 5000] + Products::BLANK, 0),
+    Products::unknownPrices(['selling_price' => 5000, 'purchase_price' => 4000] + Products::BLANK, 0),
+    Products::unknownPrices($dropsData, 0)]);
+$alert = Alerts::load($arjunDb, $user('boss'))['items'];
+$check('the manager gets what staff changed', [1, 'Medicine changed', true,
+    'medicine: Ear drops, name: Drops → Ear drops, company: – → Cipla, mrp: – → 50.00, purchase price: – → 42.50, '
+    . 'selling price: – → 50.00', true], [count($alert), $alert[0]['title'], str_starts_with($alert[0]['who'], 'arjun_staff'),
+    $alert[0]['text'], str_ends_with($alert[0]['url'], "/medicines/$drops")]);
+$check('the admin gets it too, the staff not', [['Medicine changed'], []], [$news('owner'), $news('arjun_staff')]);
+$seeAll();
+$arjunDb->run('UPDATE batches SET expiry_date = NULL WHERE product_id = ?', [$drops]);
+Stock::setExpiry($arjunDb, $staff, $dropsBatch()['id'], $late);
+$alert = Alerts::load($arjunDb, $user('boss'))['items'];
+$check('an expiry date leads to the medicine', ['Expiry date added', true, true],
+    [$alert[0]['title'], str_contains($alert[0]['text'], 'expiry date: – → ' . Clock::displayDate($late)), str_ends_with($alert[0]['url'], "/medicines/$drops")]);
+$seeAll();
+Products::update($arjunDb, $boss, $drops, ['company' => '', 'schedule_type' => 'H'] + $dropsData);
+Products::update($arjunDb, $boss, $drops, ['company' => ''] + $dropsData);
+$check('the admin also hears of managers', [[], ['Medicine changed', 'Medicine changed']], [$news('boss'), $news('owner')]);
+[$sql, $params] = Audit::medicineChanges('ear');
+$check('all changes stay in a list', [['boss', 'MANAGER', 'Ear drops', ['schedule type: H → –'],
+    ['medicine: Ear drops', 'company: Cipla → –', 'schedule type: – → H']],
+    ['arjun_staff', 'SET_EXPIRY'], 'UPDATE', 'CREATE'], (static function (array $rows): array {
+        [$last, $before, $expiry, $update, $create] = $rows;
+        return [[$last['username'], $last['role'], $last['medicine'], Audit::describe($last, 'medicine'),
+            Audit::describe($before)],
+            [$expiry['username'], $expiry['action']], $update['action'], $create['action']];
+    })($arjunDb->all($sql, $params)));
+$check('only managers open the list, staff may edit', [HttpError::class, 200, 200], array_map(
+    static function (array $case) use ($arjunDb, $user): int|string {
+        [$name, $path] = $case;
+        $_SESSION = ['user_id' => $user($name)['id'], 'username' => $name, 'role' => $user($name)['role'],
+            'branch' => 'arjunnagar', 'credential' => hash('sha256', $user($name)['password_hash'])];
+        Web::loadUser($arjunDb, 'arjunnagar');
+        try {
+            return (new ReflectionMethod(App::class, 'dispatch'))->invoke(null, new Store('arjunnagar'), $path)->status;
+        } catch (HttpError $error) {
+            return $error::class;
+        }
+    }, [['arjun_staff', '/medicines/changes'], ['boss', '/medicines/changes'], ['arjun_staff', "/medicines/$drops/edit"]]));
 
 // Expenses and cash taken to the bank
 $spent = CashBook::add($arjunDb, $staff, CashBook::EXPENSES, ['entry_date' => $today, 'category' => 'Other',

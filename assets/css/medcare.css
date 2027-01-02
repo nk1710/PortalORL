@@ -64,6 +64,8 @@ h2 { font-size: 1.08rem; color: var(--navy); font-weight: 600; }
 .form-control:focus, .form-select:focus, .form-check-input:focus { border-color: var(--teal); box-shadow: 0 0 0 .2rem rgba(0, 113, 129, .2); }
 .form-label { font-weight: 500; margin-bottom: 3px; }
 .required::after { content: " *"; color: #b3261e; }
+/* A cell whose value is still missing. */
+.table td.is-needed { background: #fff3a3; }
 .table > thead th { color: var(--muted); font-weight: 600; font-size: .82rem; }
 .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .tile { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; height: 100%; }
