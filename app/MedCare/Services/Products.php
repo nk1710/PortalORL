@@ -191,7 +191,33 @@ final class Products
     }
 
     /**
-     * Saves changes. Price and GST changes need the admin PIN and a reason.
+     * Prices that can be filled in without the admin PIN, because nobody knew them yet.
+     *
+     * A selling price counts as known as soon as there is an MRP, which is charged without one. Batches with
+     * own prices would keep them, so somebody with the PIN has to decide about these.
+     *
+     * @return list<string>
+     */
+    public static function unknownPrices(array $product, int $ownPrices): array
+    {
+        $open = $product['purchase_price'] ? [] : ['purchase_price'];
+        if (!$product['mrp'] && !$ownPrices) {
+            $open[] = 'mrp';
+            if (!$product['selling_price']) {
+                $open[] = 'selling_price';
+            }
+        }
+        return $open;
+    }
+
+    private static function needsPin(Db $db, array $current, array $new): bool
+    {
+        return (bool) array_diff(array_intersect(array_keys($new), self::PROTECTED),
+            self::unknownPrices($current, Stock::countOwnPrices($db, $current['id'])));
+    }
+
+    /**
+     * Saves changes. Changes of known prices and of GST need the admin PIN and a reason.
      *
      * $updateBatches also applies new prices to batches in stock, for when the old
      * prices were simply wrong. Otherwise these batches keep the prices they have.
@@ -204,26 +230,26 @@ final class Products
         if ($data['units_per_pack'] !== null) {
             self::checkUnitsPerPack($data['name'], $data['units_per_pack']);
         }
-        $protected = array_flip(self::PROTECTED);
-        [, $new] = self::changes(self::get($db, $id), $data);
-        $authorised = (bool) array_intersect_key($new, $protected);
+        $current = self::get($db, $id);
+        $authorised = self::needsPin($db, $current, self::changes($current, $data)[1]);
         if ($authorised) {
             $reason = Audit::requireReason($reason);
             Pin::verify($db, $pin);
         }
         return $db->transaction(static function () use ($db, $actor, $id, $data, $reason, $updateBatches,
-                                                        $protected, $authorised): bool {
+                                                        $authorised): bool {
             $current = self::get($db, $id);
             [$old, $new] = self::changes($current, $data);
-            if (array_intersect_key($new, $protected) && !$authorised) {
+            if (!$authorised && self::needsPin($db, $current, $new)) {
                 throw new ValidationError('The medicine was changed meanwhile. Please reload the page.');
             }
             if (!$new) {
                 return false;
             }
             self::checkUnique($db, $data, $id);
-            $salePricesChange = array_key_exists('mrp', $new) || array_key_exists('selling_price', $new);
-            $costChanges = !empty($new['purchase_price']);
+            // Without the PIN, only unknown prices were filled in. The batches in stock follow them anyway.
+            $salePricesChange = $authorised && (array_key_exists('mrp', $new) || array_key_exists('selling_price', $new));
+            $costChanges = $authorised && !empty($new['purchase_price']);
             if ($salePricesChange && !$updateBatches) {
                 Stock::keepPrices($db, $id, $current['mrp'], $current['selling_price']);
             }

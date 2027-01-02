@@ -8,6 +8,7 @@ use MedCare\BadValue;
 use MedCare\Db;
 use MedCare\FormReader;
 use MedCare\Page;
+use MedCare\Services\Audit;
 use MedCare\Services\Products;
 use MedCare\Services\Schedules;
 use MedCare\Services\Stock;
@@ -102,7 +103,7 @@ final class Medicines
             }
         }
         return Web::page($db, 'medicines/form', 'Add medicine',
-            ['product' => null, 'own_prices' => 0, 'schedules' => Schedules::names($db)]);
+            ['product' => null, 'own_prices' => 0, 'unknown_prices' => [], 'schedules' => Schedules::names($db)]);
     }
 
     public static function detail(Db $db, int $id): Response
@@ -127,10 +128,17 @@ final class Medicines
                 Web::flashErrors($error);
             }
         }
-        $own = array_filter(Stock::batchesOf($db, $id), static fn (array $batch): bool
-            => ($batch['quantity_on_hand'] || $batch['loose_quantity']) && ($batch['mrp'] || $batch['selling_price']));
-        return Web::page($db, 'medicines/form', 'Edit medicine',
-            ['product' => $product, 'own_prices' => count($own), 'schedules' => Schedules::names($db)]);
+        $own = Stock::countOwnPrices($db, $id);
+        return Web::page($db, 'medicines/form', 'Edit medicine', ['product' => $product, 'own_prices' => $own,
+            'unknown_prices' => Products::unknownPrices($product, $own), 'schedules' => Schedules::names($db)]);
+    }
+
+    /** What was changed on medicines, and by whom. */
+    public static function changes(Db $db): Response
+    {
+        $text = Web::searchText();
+        return Web::page($db, 'medicines/changes', 'Medicine changes',
+            ['page' => Page::ofQuery($db, Audit::medicineChanges($text)), 'text' => $text]);
     }
 
     public static function setExpiry(Db $db, int $batchId): Response

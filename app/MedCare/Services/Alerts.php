@@ -11,14 +11,15 @@ use Portal\Paths;
 /**
  * News that open pages show as a popup, taken from the audit log.
  *
- * An admin sees what everybody else changed in every branch, a manager the new
- * requests of the branch, and staff the answers to their own requests.
+ * An admin sees what everybody else changed in every branch, a manager the new requests
+ * and what staff changed on medicines, and staff the answers to their own requests.
  */
 final class Alerts
 {
     private const LIMIT = 10;
     private const ADDRESSES = ['bill' => '/billing/%d', 'bill_request' => '/requests', 'purchase' => '/purchases/%d',
-        'product' => '/medicines/%d', 'expense' => '/expenses', 'bank_deposit' => '/bank-deposits'];
+        'product' => '/medicines/%d', 'batch' => '/medicines/%d',
+        'expense' => '/expenses', 'bank_deposit' => '/bank-deposits'];
     private const REQUEST_TITLES = ['REQUEST' => 'New bill request', 'APPROVE' => 'Bill request approved',
         'REJECT' => 'Bill request rejected'];
 
@@ -63,8 +64,9 @@ final class Alerts
     {
         return match ($user['role']) {
             'ADMIN' => ['1 = 1', []],
-            'MANAGER' => ["entity = 'bill_request' AND action = 'REQUEST' AND CAST(entity_id AS INTEGER) IN "
-                . "(SELECT id FROM bill_requests WHERE status = 'PENDING')", []],
+            'MANAGER' => ["((entity = 'bill_request' AND action = 'REQUEST' AND CAST(entity_id AS INTEGER) IN "
+                . "(SELECT id FROM bill_requests WHERE status = 'PENDING')) OR (entity IN ('product', 'batch') "
+                . "AND user_id IN (SELECT id FROM users WHERE role = 'STAFF')))", []],
             default => ["entity = 'bill_request' AND action IN ('APPROVE', 'REJECT') AND CAST(entity_id AS INTEGER) IN "
                 . '(SELECT id FROM bill_requests WHERE created_by = ?)', [$user['id']]],
         };
@@ -89,7 +91,9 @@ final class Alerts
             $where = "FROM audit_log WHERE id > ? AND id <= ? AND username <> ? COLLATE NOCASE AND $condition";
             $values = [$seen[$slug], $last[$slug], $user['username'], ...$params];
             $count += (int) $branchDb->value("SELECT COUNT(*) $where", $values);
-            foreach ($branchDb->all("SELECT * $where ORDER BY id DESC LIMIT " . self::LIMIT, $values) as $entry) {
+            $product = "(SELECT product_id FROM batches WHERE entity = 'batch' AND id = CAST(entity_id AS INTEGER))";
+            foreach ($branchDb->all("SELECT *, $product AS product_id $where ORDER BY id DESC LIMIT " . self::LIMIT,
+                $values) as $entry) {
                 $items[] = self::item($entry, $slug);
             }
         }
@@ -99,24 +103,16 @@ final class Alerts
 
     private static function item(array $entry, string $slug): array
     {
-        $new = json_decode($entry['new_value'] ?? '{}', true);
-        $old = json_decode($entry['old_value'] ?? '{}', true);
-        $texts = [];
-        foreach ($new + $old as $key => $value) {
-            if (is_scalar($value) && $value !== '') {
-                $value = is_bool($value) ? ($value ? 'yes' : 'no') : $value;
-                $before = isset($new[$key], $old[$key]) && is_scalar($old[$key]) ? "{$old[$key]} → " : '';
-                $texts[] = str_replace('_', ' ', (string) $key) . ": $before$value";
-            }
-        }
         $address = self::ADDRESSES[$entry['entity']] ?? null;
         return [
             'title' => ($entry['entity'] === 'bill_request' ? self::REQUEST_TITLES[$entry['action']] ?? null : null)
-                ?? ucfirst(strtolower(str_replace('_', ' ', "{$entry['action']} {$entry['entity']}"))),
+                ?? Audit::title($entry),
             'who' => $entry['username'] . ' · ' . Branches::label($slug) . ' · '
                 . Clock::displayDatetime($entry['created_at']),
-            'text' => mb_strimwidth(implode(', ', $texts), 0, 220, '…'), 'reason' => (string) $entry['reason'],
-            'url' => $address ? branch_url($slug, sprintf($address, (int) $entry['entity_id'])) : '',
+            'text' => mb_strimwidth(implode(', ', Audit::describe($entry)), 0, 220, '…'),
+            'reason' => (string) $entry['reason'],
+            'url' => $address ? branch_url($slug, sprintf($address,
+                (int) ($entry['product_id'] ?? $entry['entity_id']))) : '',
             'at' => $entry['created_at'],
         ];
     }

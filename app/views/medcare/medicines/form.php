@@ -6,10 +6,11 @@ use Portal\Request;
 $posted = Request::method() === 'POST';
 /** What the user typed, or else the saved value. */
 $value = static fn (string $name, mixed $saved): string => $posted ? Request::form($name) : (string) $saved;
-$price = static function (string $name, string $label) use ($product, $value): string {
+$price = static function (string $name, string $label) use ($product, $value, $unknown_prices): string {
     $saved = Units::rupees($product[$name] ?? null);
+    // Only fields with a saved value to compare with ask for the PIN.
     return field($name, $label, $value($name, $saved), ['type' => 'number', 'width' => 'col-md-3', 'min' => '0.01', 'step' => '0.01',
-        'data-original' => $product ? $saved : null]);
+        'data-original' => $product && !in_array($name, $unknown_prices, true) ? $saved : null]);
 };
 $schedule = $value('schedule_type', $product['schedule_type'] ?? '');
 $defaultGst = Units::formatRate($store['default_gst_rate']);
