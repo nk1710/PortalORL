@@ -14,6 +14,7 @@ use Attendance\Services\MasterData;
 use Attendance\Services\MonthNumbers;
 use Attendance\Services\Settings;
 use Attendance\Services\Shifts;
+use Attendance\Services\Teams;
 use Attendance\Web;
 use MedCare\AppError;
 use Attendance\Branches;
@@ -108,9 +109,11 @@ final class EmployeePages
                 $gross = $form->money('gross', 'Monthly gross');
                 $basic = $form->money('basic', 'Basic', false);
                 $leave = $form->parsed('leave_balance', 'Leave balance', Leaves::parseBalance(...), false);
+                $supervisor = $form->int('supervisor_id', 'Supervisor', false) ?: null;
                 $form->check();
-                $id = $db->transaction(static function () use ($db, $values, $gross, $basic, $leave): int {
+                $id = $db->transaction(static function () use ($db, $values, $gross, $basic, $leave, $supervisor): int {
                     $id = Employees::create($db, Web::actor(), self::withDepartment($db, $values), $gross, $basic);
+                    Teams::save($db, Web::actor(), [$id => $supervisor]);
                     if ($leave !== null) {
                         MonthNumbers::set($db, Web::actor(), $id, Month::current(), ['leave_balance' => $leave]);
                     }
@@ -122,7 +125,8 @@ final class EmployeePages
                 Shared::flashErrors($error);
             }
         }
-        return self::form($db, ['code' => Employees::nextCode($db), 'week_off' => Settings::all($db)['week_off']] + Employees::BLANK, null);
+        return self::form($db, ['code' => Employees::nextCode($db), 'week_off' => Settings::all($db)['week_off'],
+            'supervisor_id' => null] + Employees::BLANK, null);
     }
 
     /** Shows the form with the saved values, or with the entered ones after a mistake. */
@@ -136,6 +140,7 @@ final class EmployeePages
         }
         return Web::page('admin/employee', $id === null ? 'New employee' : $employee['name'], [
             'employee' => $employee, 'id' => $id, 'departments' => Shifts::departments($db), 'shifts' => Shifts::all($db),
+            'supervisors' => array_filter(TeamPages::choices($db), static fn (array $row): bool => $row['id'] !== $id),
             'settings' => Settings::all($db), 'salaries' => $id === null ? [] : Employees::salaries($db, $id),
             'balance' => $id === null ? 0 : Leaves::balance($db, Employees::get($db, $id)),
             'usual' => $id === null ? [0, 0] : Days::usualMinutes($db, $id)]);
@@ -158,8 +163,12 @@ final class EmployeePages
             try {
                 $form = new FormReader();
                 $values = self::read($form) + ['login_active' => (int) Request::has('login_active')];
+                $supervisor = $form->int('supervisor_id', 'Supervisor', false) ?: null;
                 $form->check();
-                $db->transaction(static fn () => Employees::update($db, Web::actor(), $id, self::withDepartment($db, $values)));
+                $db->transaction(static function () use ($db, $id, $values, $supervisor): void {
+                    Employees::update($db, Web::actor(), $id, self::withDepartment($db, $values));
+                    Teams::save($db, Web::actor(), [$id => $supervisor]);
+                });
                 Shared::flash('The changes were saved.');
                 self::checkHours($db, $id, $values);
                 return Web::redirect("/admin/employees/$id");
@@ -188,7 +197,7 @@ final class EmployeePages
             $employee = Employees::get($db, $id);
             $password = Accounts::resetEmployee($db, Web::actor(), $employee);
             return "Login of {$employee['name']}: name, mobile number or employee ID {$employee['code']}, first password $password. "
-                . 'It has to be changed at the first login.';
+                . 'The portal offers to change it at every login.';
         }, '', "/admin/employees/$id");
     }
 

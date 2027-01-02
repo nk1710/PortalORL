@@ -18,7 +18,7 @@ $sundays = Days::monthlyOffs(['joined_on' => '', 'left_on' => null, 'monthly_off
   <h2>Person and work</h2>
   <div class="row g-3">
     <?= field('name', 'Name', $employee['name'], ['required' => true, 'maxlength' => 100]) ?>
-    <?= field('code', 'Employee ID', $employee['code'], ['required' => true, 'maxlength' => 20, 'help' => 'For the login, the name or the mobile number works too']) ?>
+    <?= field('code', 'Employee ID', $employee['code'], ['required' => true, 'maxlength' => 20, 'help' => 'Works for the login, like the name and the mobile number']) ?>
     <?= field('device_code', 'Biometric ID', $employee['device_code'], ['maxlength' => 30, 'help' => 'The number of the employee in the biometric machine']) ?>
     <?= choice('branch', 'Branch', ['' => 'Not entered'] + Branches::ALL, $employee['branch']) ?>
     <div class="col-md-4"><label class="form-label required" for="department_id">Department</label>
@@ -27,6 +27,7 @@ $sundays = Days::monthlyOffs(['joined_on' => '', 'left_on' => null, 'monthly_off
         <option value="new"<?= selected($employee['department_id'] === 'new') ?>>+ Add a new department</option></select>
       <input class="form-control mt-2" id="new_department" name="new_department" value="<?= e(Request::form('new_department')) ?>" maxlength="<?= Shifts::DEPARTMENT_LENGTH ?>" placeholder="Name of the new department" aria-label="Name of the new department"<?= $employee['department_id'] === 'new' ? '' : ' hidden' ?>></div>
     <?= field('designation', 'Designation', $employee['designation'], ['maxlength' => 100]) ?>
+    <?= choice('supervisor_id', 'Supervisor', ['' => 'Only the admins'] + array_combine(array_column($supervisors, 'id'), array_map(static fn (array $row): string => "{$row['name']} ({$row['code']})" . ($row['has_left'] ? ', has left' : ''), $supervisors)), $employee['supervisor_id'], help: 'Approves check-ins and leave, and corrects the attendance') ?>
     <?= choice('employment', 'Full time or part time', Employees::EMPLOYMENT, $employee['employment'], help: 'This is printed on the payslip.' . ($usual[0] ? " The punches of the last {$usual[0]} days show " . hours($usual[1]) . ' hours a day.' : '')) ?>
     <?= field('daily_hours', 'Agreed hours per day', Request::form('daily_hours', $employee['daily_minutes'] === null ? '' : (string) round($employee['daily_minutes'] / 60, 2)), ['inputmode' => 'decimal', 'maxlength' => 5, 'data-only' => 'PART', 'data-of' => 'employment', 'help' => 'Only for part time, such as 4 or 4.5']) ?>
     <div class="col-md-4"><label class="form-label" for="shift_id">Usual shift</label>
@@ -43,7 +44,7 @@ $sundays = Days::monthlyOffs(['joined_on' => '', 'left_on' => null, 'monthly_off
   <div class="row g-3">
     <?= choice('gender', 'Gender', Employees::GENDERS, $employee['gender']) ?>
     <?= field('born_on', 'Date of birth', $employee['born_on'], ['type' => 'date']) ?>
-    <?= field('phone', 'Mobile', $employee['phone'], ['inputmode' => 'tel']) ?>
+    <?= field('phone', 'Mobile', $employee['phone'], ['inputmode' => 'tel', 'help' => 'For the login. If it is empty, the employee enters it at the first login.']) ?>
     <?= field('email', 'E-mail', $employee['email'], ['type' => 'email', 'maxlength' => 100]) ?>
     <?= field('father_name', "Father's name", $employee['father_name'], ['maxlength' => 100]) ?>
     <?= field('spouse_name', 'Spouse name', $employee['spouse_name'], ['maxlength' => 100]) ?>
@@ -81,7 +82,7 @@ $sundays = Days::monthlyOffs(['joined_on' => '', 'left_on' => null, 'monthly_off
     <?= field('assets', 'Assets', $employee['assets'], ['maxlength' => 300, 'width' => 'col-md-6', 'help' => 'Such as a laptop, a SIM card or keys']) ?>
     <?= field('remarks', 'Remarks', $employee['remarks'], ['maxlength' => 500, 'width' => 'col-md-6']) ?>
   </div>
-  <?php if (!$isNew): ?><div class="form-check mt-4"><input class="form-check-input" type="checkbox" id="login_active" name="login_active"<?= checked((bool) $employee['login_active']) ?>><label class="form-check-label" for="login_active">May log in to the employee portal</label></div><?php endif ?>
+  <?php if (!$isNew): ?><div class="form-check mt-4"><input class="form-check-input" type="checkbox" id="login_active" name="login_active"<?= checked((bool) $employee['login_active']) ?>><label class="form-check-label" for="login_active">May log in to the employee portal. The login ends by itself after the last working day.</label></div><?php endif ?>
   <button class="btn btn-primary mt-4"><?= $isNew ? 'Add employee' : 'Save' ?></button>
 </form>
 <?php if (!$isNew):
@@ -104,7 +105,7 @@ $sundays = Days::monthlyOffs(['joined_on' => '', 'left_on' => null, 'monthly_off
     </div></form></div>
   <div class="col-lg-4"><form method="post" action="<?= hr_url("/admin/employees/$id/login") ?>" class="panel h-100"<?= $employee['password_hash'] === null ? '' : ' data-confirm="Make a new password? The old one stops working."' ?>><?= csrf() ?>
     <h2>Login</h2>
-    <p class="text-secondary"><?= $employee['password_hash'] === null ? 'This employee has no login yet.' : 'If the password is forgotten, make a new one here.' ?></p>
+    <p class="text-secondary"><?= $employee['password_hash'] === null ? 'This employee has no login yet.' : 'If the password is forgotten, make a new one here. It is the first name in small letters again.' ?></p>
     <button class="btn btn-outline-primary"><?= $employee['password_hash'] === null ? 'Create login' : 'New password' ?></button></form></div>
 </div>
 <?php endif ?>

@@ -76,7 +76,8 @@ final class Login
                 $throttle->succeeded($username);
                 Web::logIn($db, $kind, $id);
                 Log::info("Attendance: $kind id $id logged in");
-                return Web::redirect($home);
+                // The first name as password is only a start, so every login offers to change it.
+                return Web::redirect($kind === Web::EMPLOYEE && Web::user()['must_change_password'] ? '/my/password' : $home);
             } else {
                 $throttle->failed($username);
                 Log::warning("Attendance: failed $kind login from " . Request::ip());

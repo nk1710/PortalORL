@@ -13,7 +13,9 @@ use Attendance\Routes\MyPages;
 use Attendance\Routes\PayrollPages;
 use Attendance\Routes\PunchPages;
 use Attendance\Routes\SettingsPages;
+use Attendance\Routes\TeamPages;
 use Attendance\Services\Accounts;
+use Attendance\Services\Selfies;
 use MedCare\AppError;
 use MedCare\Db;
 use MedCare\HttpError;
@@ -23,7 +25,10 @@ use Portal\Log;
 use Portal\Request;
 use Portal\Response;
 
-/** Attendance, leave and salary: /attendance/admin for admins and /attendance/my for employees. */
+/**
+ * Attendance, leave and salary: /attendance/admin for admins, /attendance/my for employees and /attendance/team for
+ * supervisors. The functions behind /team check with Web::requireTeam() and Web::team() whose data it is.
+ */
 final class App
 {
     public const NAME = 'Attendance & salary';
@@ -50,6 +55,19 @@ final class App
         ['GET', '/my/payslips/{id}', Web::EMPLOYEE, [MyPages::class, 'payslip']],
         ['GET', '/my/profile', Web::EMPLOYEE, [MyPages::class, 'profile']],
         ['GET POST', '/my/password', Web::EMPLOYEE, [MyPages::class, 'password']],
+        ['GET POST', '/my/start', Web::EMPLOYEE, [MyPages::class, 'start']],
+
+        ['GET', '/team', Web::SUPERVISOR, [TeamPages::class, 'home']],
+        ['GET', '/team/attendance', Web::SUPERVISOR, [AttendancePages::class, 'month']],
+        ['GET', '/team/attendance/{id}', Web::SUPERVISOR, [AttendancePages::class, 'employee']],
+        ['POST', '/team/attendance/{id}/correct', Web::SUPERVISOR, [AttendancePages::class, 'correct']],
+        ['GET', '/team/punches', Web::SUPERVISOR, [PunchPages::class, 'index']],
+        ['POST', '/team/punches/decide', Web::SUPERVISOR, [PunchPages::class, 'decide']],
+        ['GET', '/team/selfies/{id}', Web::SUPERVISOR, [PunchPages::class, 'selfie']],
+        ['GET', '/team/requests', Web::SUPERVISOR, [AttendancePages::class, 'requests']],
+        ['POST', '/team/requests/leave/{id}', Web::SUPERVISOR, [AttendancePages::class, 'decideLeave']],
+        ['POST', '/team/requests/regularization/{id}', Web::SUPERVISOR, [AttendancePages::class, 'decideRegularization']],
+        ['POST', '/team/requests/new', Web::SUPERVISOR, [AttendancePages::class, 'addLeave']],
 
         ['GET', '/admin', Web::ADMIN, [AttendancePages::class, 'dashboard']],
         ['GET', '/admin/attendance', Web::ADMIN, [AttendancePages::class, 'month']],
@@ -60,6 +78,7 @@ final class App
         ['GET', '/admin/punches', Web::ADMIN, [PunchPages::class, 'index']],
         ['GET', '/admin/punches/export', Web::ADMIN, [PunchPages::class, 'export']],
         ['POST', '/admin/punches/decide', Web::ADMIN, [PunchPages::class, 'decide']],
+        ['GET', '/admin/selfies/{id}', Web::ADMIN, [PunchPages::class, 'selfie']],
         ['GET POST', '/admin/import', Web::ADMIN, [AttendancePages::class, 'import']],
         ['POST', '/admin/import/{id}/undo', Web::ADMIN, [AttendancePages::class, 'undoImport']],
         ['GET POST', '/admin/roster', Web::ADMIN, [AttendancePages::class, 'roster']],
@@ -79,6 +98,8 @@ final class App
         ['GET POST', '/admin/employees/{id}', Web::ADMIN, [EmployeePages::class, 'edit']],
         ['POST', '/admin/employees/{id}/salary', Web::ADMIN, [EmployeePages::class, 'salary']],
         ['POST', '/admin/employees/{id}/login', Web::ADMIN, [EmployeePages::class, 'resetLogin']],
+
+        ['GET POST', '/admin/supervisors', Web::ADMIN, [TeamPages::class, 'supervisors']],
 
         ['GET', '/admin/master', Web::ADMIN, [MasterPages::class, 'index']],
         ['GET', '/admin/master/export', Web::ADMIN, [MasterPages::class, 'export']],
@@ -112,6 +133,8 @@ final class App
         ['GET', '/admin/payslips/{id}/pdf', Web::ADMIN, [PayrollPages::class, 'payslipPdf']],
 
         ['GET POST', '/admin/settings', Web::ADMIN, [SettingsPages::class, 'rules']],
+        ['POST', '/admin/offices/new', Web::ADMIN, [SettingsPages::class, 'addOffice']],
+        ['POST', '/admin/offices/{id}', Web::ADMIN, [SettingsPages::class, 'editOffice']],
         ['GET', '/admin/shifts', Web::ADMIN, [SettingsPages::class, 'shifts']],
         ['POST', '/admin/shifts/department', Web::ADMIN, [SettingsPages::class, 'addDepartment']],
         ['POST', '/admin/shifts/department/{id}', Web::ADMIN, [SettingsPages::class, 'editDepartment']],
@@ -166,13 +189,19 @@ final class App
             return $function === [Login::class, 'setup'] ? Login::setup($db) : Web::redirect('/setup');
         }
         if ($access !== self::PUBLIC) {
-            if ($access === Web::ADMIN ? !Web::isAdmin() : !Web::isEmployee()) {
+            $isAllowed = match ($access) {
+                Web::ADMIN => Web::isAdmin(),
+                Web::SUPERVISOR => Web::isEmployee() && Web::isSupervisor(),
+                Web::EMPLOYEE => Web::isEmployee(),
+            };
+            if (!$isAllowed) {
                 // A logged-in employee learns nothing about the pages of the admins, and the other way round.
                 return Web::user() === null ? Web::redirect($login)
                     : throw new HttpError(403, 'Not allowed', 'You cannot open this page with this login.');
             }
-            if (Web::isEmployee() && Web::user()['must_change_password'] && $path !== '/my/password') {
-                return Web::redirect('/my/password');
+            $step = Web::firstStep();
+            if ($step !== null && $path !== $step) {
+                return Web::redirect($step);
             }
             self::backUpToday($db);
         }
@@ -204,7 +233,9 @@ final class App
     private static function backUpToday(Db $db): void
     {
         try {
-            Store::backUpDaily($db);
+            if (Store::backUpDaily($db)) {
+                Selfies::deleteOld($db);
+            }
         } catch (\Throwable $error) {
             Log::error($error);
             if (Web::isAdmin() && Request::method() === 'GET') {

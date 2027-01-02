@@ -27,14 +27,6 @@ $months = array_map(static fn (int $month): string => date('F', mktime(0, 0, 0, 
     <?= $number('full_day_percent', 'Full day from (% of the shift)', 'Only when the time decides. 75% of a 6 hour shift are 4:30 hours.') ?>
     <?= $number('half_day_percent', 'Half day from (% of the shift)', 'Only when the time decides. Less than this counts as absent.') ?>
   </div>
-  <h2 class="mt-4">Attendance on the phone</h2>
-  <div class="row g-3">
-    <?= field('office_name', 'Office', $value('office_name'), ['required' => true, 'maxlength' => 100, 'width' => 'col-md-8']) ?>
-    <?= $number('office_radius', 'Radius in metres', 'Closer than this is Office, everything else is Remote') ?>
-    <?= field('office_latitude', 'Latitude', $value('office_latitude'), ['required' => true, 'inputmode' => 'decimal', 'help' => 'In Google Maps, press long on the hospital: the first number']) ?>
-    <?= field('office_longitude', 'Longitude', $value('office_longitude'), ['required' => true, 'inputmode' => 'decimal', 'help' => 'The second number']) ?>
-    <div class="col-md-4 d-flex align-items-center"><a href="https://www.google.com/maps/search/?api=1&amp;query=<?= e(rawurlencode("{$settings['office_latitude']},{$settings['office_longitude']}")) ?>" target="_blank" rel="noopener noreferrer">Check the saved place on the map</a></div>
-  </div>
   <h2 class="mt-4">Paid leave</h2>
   <div class="row g-3">
     <?= field('leave_per_month', 'Days per month', $value('leave_per_month', days($settings['leave_per_month'])), ['required' => true, 'inputmode' => 'decimal', 'help' => '1.5 per month are 18 per year']) ?>
@@ -61,3 +53,21 @@ $months = array_map(static fn (int $month): string => date('F', mktime(0, 0, 0, 
   <button class="btn btn-primary mt-4">Save settings</button>
   <p class="form-text mt-2 mb-0">Final months do not change. The salary of this and the last month and the leave balances follow the new rules at once.</p>
 </form>
+<div class="panel" id="offices">
+  <h2>Places for the attendance on the phone</h2>
+  <p class="text-secondary">Closer than the radius is Office and counts at once. Everywhere else is Remote and waits for the supervisor or an admin. In Google Maps, press long on the building: the first number is the latitude, the second one the longitude.</p>
+  <div class="table-responsive"><table class="table align-middle mb-0">
+    <thead><tr><th class="w-50">Place</th><th>Latitude</th><th>Longitude</th><th>Radius (m)</th><th></th></tr></thead>
+    <?php foreach ([...$offices, ['id' => 0, 'name' => '', 'latitude' => '', 'longitude' => '', 'radius' => 100]] as $office):
+        $form = "office-{$office['id']}";
+        $input = static fn (string $key, string $label, string $attributes): string => '<input class="form-control form-control-sm" form="' . $form . '" name="' . $key
+            . '" value="' . e($office[$key]) . '" aria-label="' . e($label) . '" required ' . $attributes . '>'; ?>
+    <tr><td><?= $input('name', 'Place', 'maxlength="100" placeholder="New place"') ?></td><td><?= $input('latitude', 'Latitude', 'inputmode="decimal"') ?></td><td><?= $input('longitude', 'Longitude', 'inputmode="decimal"') ?></td>
+      <td><?= $input('radius', 'Radius', 'type="number" min="10" max="5000"') ?></td>
+      <td class="text-end text-nowrap"><form method="post" id="<?= $form ?>" action="<?= hr_url('/admin/offices/' . ($office['id'] ?: 'new')) ?>"><?= csrf() ?>
+        <?php if ($office['id']): ?><a class="btn btn-sm btn-outline-secondary" href="https://www.google.com/maps/search/?api=1&amp;query=<?= e(rawurlencode("{$office['latitude']},{$office['longitude']}")) ?>" target="_blank" rel="noopener noreferrer">Map</a>
+        <button class="btn btn-sm btn-primary">Save</button>
+        <button class="btn btn-sm btn-outline-danger" name="action" value="delete" formnovalidate>Remove</button><?php else: ?><button class="btn btn-sm btn-primary">Add place</button><?php endif ?></form></td></tr>
+    <?php endforeach ?>
+  </table></div>
+</div>

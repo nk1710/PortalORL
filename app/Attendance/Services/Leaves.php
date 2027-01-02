@@ -241,6 +241,12 @@ final class Leaves
         });
     }
 
+    /** Id of the employee who has sent a request. */
+    public static function owner(Db $db, int $id): int
+    {
+        return $db->value('SELECT employee_id FROM leave_requests WHERE id = ?', [$id]) ?? throw new NotFoundError('Request not found.');
+    }
+
     /** Approves or rejects a request. An approved one can be rejected later while the month is open. */
     public static function decide(Db $db, Actor $actor, int $id, bool $approve, string $note): void
     {
@@ -277,11 +283,12 @@ final class Leaves
     }
 
     /** @return list<array> requests with the name of the employee and the number of days, newest first */
-    public static function all(Db $db, ?int $employeeId, ?string $status, int $limit = 200): array
+    public static function all(Db $db, ?int $employeeId, ?string $status, int $limit = 200, ?array $team = null): array
     {
         return $db->all('SELECT r.*, e.name, e.code, e.branch, (SELECT COALESCE(SUM(halves), 0) FROM leave_days d '
             . 'WHERE d.request_id = r.id) AS halves FROM leave_requests r JOIN employees e ON e.id = r.employee_id '
-            . 'WHERE (? IS NULL OR r.employee_id = ?) AND (? IS NULL OR r.status = ?) ORDER BY r.id DESC LIMIT ?',
+            . 'WHERE (? IS NULL OR r.employee_id = ?) AND (? IS NULL OR r.status = ?)' . Teams::condition($team, 'r.employee_id')
+            . ' ORDER BY r.id DESC LIMIT ?',
             [$employeeId, $employeeId, $status, $status, $limit]);
     }
 }

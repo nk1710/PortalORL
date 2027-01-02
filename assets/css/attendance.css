@@ -71,3 +71,21 @@
 /* Marking the attendance on the phone */
 .punch-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .punch-buttons .btn { padding: 22px 8px; font-size: 1.2rem; font-weight: 600; }
+.punch-camera { max-width: 340px; margin: 16px auto 0; }
+.punch-camera :is(video, canvas) { display: block; width: 100%; border-radius: 12px; margin-bottom: 12px; background: #e9ecf2; }
+.punch-camera :is(video, canvas)[hidden] { display: none; }
+.punch-camera video { transform: scaleX(-1); } /* like a mirror; the saved photo is not turned */
+.selfie { width: 56px; height: 56px; border-radius: 8px; object-fit: cover; }
+
+/* Lists in which supervisors decide: on a phone every row is a block, so nothing is hidden at the side. */
+@media (max-width: 575.98px) {
+  .table.stack, .table.stack :is(thead, tbody, tr) { display: block; }
+  .table.stack tr { padding: 10px 0; border-bottom: 1px solid var(--bs-border-color); }
+  .table.stack :is(td, th.is-kept) { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; padding: 4px 0; border: 0; text-align: right; }
+  .table.stack td:not([data-label]) { display: block; text-align: left; }
+  .table.stack td:empty, .table.stack th:not(.is-kept) { display: none; }
+  .table.stack [data-label]::before { content: attr(data-label); flex: none; color: var(--muted); font-weight: 400; }
+  .stack .decide { flex-wrap: wrap; justify-content: flex-start; }
+  .stack .decide input { flex: 1 1 100%; max-width: none; }
+  .stack .selfie { width: 96px; height: 96px; }
+}

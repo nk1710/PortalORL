@@ -14,7 +14,7 @@ use MedCare\ValidationError;
  * Attendance that employees mark on the phone.
  *
  * The time is that of the server. The place comes from the phone, so it can be forged by somebody who tries hard;
- * an admin can therefore reject every punch. Only approved punches count for the attendance and the salary.
+ * an admin or the supervisor sees the selfie and can therefore reject every punch. Only approved punches count for the attendance and the salary.
  */
 final class MobilePunches
 {
@@ -24,20 +24,18 @@ final class MobilePunches
     public const MAX_ACCURACY = 200;
     /** The attendance counts punches closer together as one. */
     private const MINUTES_BETWEEN = 5;
-    private const EARTH_RADIUS = 6_371_000;
 
-    /** Metres between two places. */
-    public static function distance(float $latitude, float $longitude, float $otherLatitude, float $otherLongitude): int
-    {
-        [$a, $b] = [deg2rad($latitude), deg2rad($otherLatitude)];
-        $half = sin(($b - $a) / 2) ** 2 + cos($a) * cos($b) * sin(deg2rad($otherLongitude - $longitude) / 2) ** 2;
-        return (int) round(2 * self::EARTH_RADIUS * asin(min(1.0, sqrt($half))));
-    }
-
-    /** Saves a punch at the time of the server and returns it. */
+    /**
+     * Saves a punch at the time of the server and returns it.
+     *
+     * @param string $selfie file of the photo, see Selfies::store()
+     */
     public static function mark(Db $db, Actor $actor, int $employeeId, string $kind, float $latitude, float $longitude,
-                                float $accuracy): array
+                                float $accuracy, string $selfie): array
     {
+        if ($selfie === '') {
+            throw new ValidationError('Please take a selfie.');
+        }
         if (!isset(self::KINDS[$kind])) {
             throw new ValidationError('Please press "In" or "Out".');
         }
@@ -45,7 +43,8 @@ final class MobilePunches
                 || abs($longitude) > 180 || $accuracy < 0) {
             throw new ValidationError('Your location could not be read. Please try again.');
         }
-        return $db->transaction(static function () use ($db, $actor, $employeeId, $kind, $latitude, $longitude, $accuracy): array {
+        return $db->transaction(static function () use ($db, $actor, $employeeId, $kind, $latitude, $longitude, $accuracy,
+                                                        $selfie): array {
             $employee = Employees::get($db, $employeeId);
             $now = date('Y-m-d H:i');
             $day = Clock::today();
@@ -59,20 +58,19 @@ final class MobilePunches
                 throw new ValidationError('Your attendance was saved at ' . substr($last['at'], 11) . ' already. '
                     . 'You can mark it again after ' . self::MINUTES_BETWEEN . ' minutes.');
             }
-            $settings = Settings::all($db);
-            $distance = self::distance($latitude, $longitude, (float) $settings['office_latitude'], (float) $settings['office_longitude']);
-            $isOffice = $distance <= $settings['office_radius'] && $accuracy <= self::MAX_ACCURACY;
+            $office = Offices::nearest($db, $latitude, $longitude);
+            $isOffice = $office['distance'] <= $office['radius'] && $accuracy <= self::MAX_ACCURACY;
             $punch = ['employee_id' => $employeeId, 'at' => $now, 'kind' => $kind, 'place' => $isOffice ? 'OFFICE' : 'REMOTE',
                 'latitude' => round($latitude, 6), 'longitude' => round($longitude, 6),
-                'accuracy' => (int) min(round($accuracy), 10_000_000), 'distance' => $distance,
-                'status' => $isOffice ? 'APPROVED' : 'PENDING'];
+                'accuracy' => (int) min(round($accuracy), 10_000_000), 'distance' => $office['distance'],
+                'office' => $office['name'], 'selfie' => $selfie, 'status' => $isOffice ? 'APPROVED' : 'PENDING'];
             $punch['id'] = $db->insert('mobile_punches', $punch);
             if ($isOffice) {
                 self::count($db, $punch);
             }
             // Only a punch that counts makes the salary out of date.
             Audit::record($db, $actor, 'MARK', $isOffice ? 'punches' : 'mobile punch', "{$employee['code']} $now",
-                new: array_intersect_key($punch, ['kind' => 1, 'place' => 1, 'distance' => 1]));
+                new: array_intersect_key($punch, ['kind' => 1, 'place' => 1, 'office' => 1, 'distance' => 1]));
             return $punch;
         });
     }
@@ -128,12 +126,13 @@ final class MobilePunches
      * Punches with the name of the employee, newest first. Empty filters show everything.
      *
      * @param array{employee?: int, from?: string, to?: string, place?: string, status?: string} $filter
+     * @param list<int>|null $team see Teams::condition()
      * @return list<array>
      */
-    public static function all(Db $db, array $filter, int $limit = 1000): array
+    public static function all(Db $db, array $filter, int $limit = 1000, ?array $team = null): array
     {
         $sql = 'SELECT m.*, e.name, e.code, d.name AS department FROM mobile_punches m JOIN employees e ON e.id = m.employee_id '
-            . 'JOIN departments d ON d.id = e.department_id WHERE 1';
+            . 'JOIN departments d ON d.id = e.department_id WHERE 1' . Teams::condition($team, 'm.employee_id');
         $params = [];
         foreach (['employee' => 'm.employee_id = ?', 'from' => 'm.at >= ?', 'to' => 'm.at < ?', 'place' => 'm.place = ?',
             'status' => 'm.status = ?'] as $key => $condition) {
@@ -145,9 +144,9 @@ final class MobilePunches
         return $db->all("$sql ORDER BY m.at DESC, m.id DESC LIMIT ?", [...$params, $limit]);
     }
 
-    public static function waiting(Db $db): int
+    public static function get(Db $db, int $id): array
     {
-        return (int) $db->value("SELECT COUNT(*) FROM mobile_punches WHERE status = 'PENDING'");
+        return $db->row('SELECT * FROM mobile_punches WHERE id = ?', [$id]) ?? throw new NotFoundError('This punch does not exist.');
     }
 
     /** "80 m" or "3.2 km" */

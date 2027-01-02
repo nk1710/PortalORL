@@ -6,7 +6,7 @@ $time = static fn (?string $value): string => $value ? substr($value, 11) : '';
 <div class="page-head"><h1>Regularize attendance</h1></div>
 <form method="post" class="panel">
   <?= csrf() ?>
-  <p class="text-secondary">Use this when a punch is missing or wrong. The admin checks it. For a night shift, enter the day on which it started.</p>
+  <p class="text-secondary">Use this when a punch is missing or wrong. Your supervisor or the admin checks it. For a night shift, enter the day on which it started.</p>
   <?php if ($result): ?><p>Now saved for <?= show_date($day) ?>: in <strong><?= e($time($result['in']) ?: '–') ?></strong>, out <strong><?= e($time($result['out']) ?: '–') ?></strong>
     <?= view('attendance/day_status', ['result' => $result]) ?></p><?php endif ?>
   <div class="row g-3">

@@ -8,9 +8,9 @@ use Attendance\Services\Days;
 use Attendance\Services\Employees;
 use Attendance\Services\Files;
 use Attendance\Services\MobilePunches;
+use Attendance\Services\Offices;
 use Attendance\Services\Payroll;
 use Attendance\Services\Punches;
-use Attendance\Services\Settings;
 use Attendance\Services\Shifts;
 use Attendance\Store as AttendanceStore;
 use MedCare\Actor;
@@ -46,11 +46,11 @@ use MedCare\ValidationError;
 
     // Place
     [$latitude, $longitude] = [28.5407197, 77.295892];
-    $check('distances', [0, 100, 9768], [MobilePunches::distance($latitude, $longitude, $latitude, $longitude),
-        MobilePunches::distance($latitude, $longitude, $latitude + 0.0008993, $longitude),
-        MobilePunches::distance($latitude, $longitude, $latitude, $longitude + 0.1)]);
+    $check('distances', [0, 100, 9768], [Offices::distance($latitude, $longitude, $latitude, $longitude),
+        Offices::distance($latitude, $longitude, $latitude + 0.0008993, $longitude),
+        Offices::distance($latitude, $longitude, $latitude, $longitude + 0.1)]);
     $mark = static fn (int $id, float $north = 0.0, float $accuracy = 20.0, string $kind = 'IN'): array
-        => MobilePunches::mark($db, new Actor($id, "id$id"), $id, $kind, $latitude + $north, $longitude, $accuracy);
+        => MobilePunches::mark($db, new Actor($id, "id$id"), $id, $kind, $latitude + $north, $longitude, $accuracy, 'selfie.jpg');
     $counted = static fn (int $id): int => (int) $db->value('SELECT COUNT(*) FROM punches WHERE employee_id = ?', [$id]);
     $today = Clock::today();
     $punch = $mark($rahul, 0.0008);
@@ -61,7 +61,9 @@ use MedCare\ValidationError;
     $check('a second click within minutes is refused', [ValidationError::class, 1], [$error(static fn () => $mark($rahul)), $counted($rahul)]);
     $remote = $mark($other, 0.001);
     $check('111 m away is remote and waits', ['REMOTE', 'PENDING', 0, 1],
-        [$remote['place'], $remote['status'], $counted($other), MobilePunches::waiting($db)]);
+        [$remote['place'], $remote['status'], $counted($other), count(MobilePunches::all($db, ['status' => 'PENDING']))]);
+    $check('without a selfie nothing is saved', ValidationError::class, $error(static fn ()
+        => MobilePunches::mark($db, new Actor($asha, 'M3'), $asha, 'IN', $latitude, $longitude, 10.0, '')));
     $check('a rough location is not the office', 'REMOTE', $mark($asha, 0.0, 900.0)['place']);
     foreach (['latitude' => [$asha, 100.0], 'accuracy' => [$asha, 0.0, NAN], 'kind' => [$asha, 0.0, 5.0, 'X']] as $name => $values) {
         $check("a wrong $name is refused", ValidationError::class, $error(static fn () => $mark(...$values)));
@@ -104,7 +106,7 @@ use MedCare\ValidationError;
     $check('filters of the list', [1, 3, 1], [count(MobilePunches::all($db, ['from' => '2025-02-01', 'to' => '2025-02-03'])),
         count(MobilePunches::all($db, ['employee' => $rahul])), count(MobilePunches::all($db, ['place' => 'REMOTE', 'from' => $today, 'status' => 'PENDING']))]);
     $check('the Excel list', 5, count(Sheet::read(Files::mobilePunches(MobilePunches::all($db, [])), ['employeeid', 'place'])->rows));
-    Settings::save($db, $hr, ['office_radius' => 200]);
+    Offices::save($db, $hr, 1, 'Jasola', $latitude, $longitude, 200);
     $check('a larger radius', 'OFFICE', $mark($other, 0.001)['place']);
     $check('distance as text', ['80 m', '3.2 km'], [MobilePunches::distanceLabel(80), MobilePunches::distanceLabel(3210)]);
 })();
