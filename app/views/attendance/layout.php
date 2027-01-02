@@ -2,18 +2,20 @@
 use Attendance\App;
 use Attendance\Web;
 
-// [label, address, the regex on the address that marks the entry as active]
+// [label, address, the regex on the address that marks the entry as active, what waits there]
+$waiting = Web::waiting();
 $navigation = Web::isAdmin() ? [
     ['Dashboard', '/admin', '^/admin$'],
     ['Attendance', '/admin/attendance', '^/admin/attendance'],
-    ['Phone attendance', '/admin/punches', '^/admin/punches'],
-    ['Requests', '/admin/requests', '^/admin/requests'],
+    ['Phone attendance', '/admin/punches', '^/admin/punches', $waiting['punches']],
+    ['Requests', '/admin/requests', '^/admin/requests', $waiting['requests']],
     ['Leave register', '/admin/leave', '^/admin/leave'],
     ['Import punches', '/admin/import', '^/admin/import'],
     ['Roster', '/admin/roster', '^/admin/roster'],
     ['Salary', '/admin/salary', '^/admin/(salary|payslips)'],
     ['Advance register', '/admin/advances', '^/admin/advances'],
     ['Employees', '/admin/employees', '^/admin/employees'],
+    ['Supervisors', '/admin/supervisors', '^/admin/supervisors'],
     ['Master data', '/admin/master', '^/admin/(master|documents)'],
     ['Holidays', '/admin/holidays', '^/admin/holidays'],
     ['Departments & shifts', '/admin/shifts', '^/admin/shifts'],
@@ -21,6 +23,12 @@ $navigation = Web::isAdmin() ? [
     ['Admins', '/admin/admins', '^/admin/admins'],
     ['Audit log', '/admin/audit', '^/admin/audit'],
 ] : [
+    ...(Web::isSupervisor() ? [
+        ['My team', '/team', '^/team$'],
+        ['Team check-ins', '/team/punches', '^/team/punches', $waiting['punches']],
+        ['Team requests', '/team/requests', '^/team/requests', $waiting['requests']],
+        ['Team attendance', '/team/attendance', '^/team/attendance'],
+    ] : []),
     ['Home', '/my', '^/my$'],
     ['Mark attendance', '/my/mark', '^/my/mark'],
     ['My attendance', '/my/attendance', '^/my/attendance'],
@@ -51,7 +59,7 @@ $user = Web::user();
 <?php if ($user): ?>
   <header class="topbar no-print d-lg-none">
     <button class="btn btn-outline-primary" type="button" data-bs-toggle="offcanvas" data-bs-target="#menu" aria-controls="menu">Menu</button>
-    <span class="branch-pill"><?= Web::isAdmin() ? 'Admin' : 'Employee' ?></span>
+    <span class="branch-pill"><?= Web::isAdmin() ? 'Admin' : (Web::isSupervisor() ? 'Supervisor' : 'Employee') ?></span>
     <img src="<?= asset('img/logo.png') ?>" alt="ORL International">
   </header>
   <div class="layout">
@@ -62,8 +70,8 @@ $user = Web::user();
       </div>
       <div class="branch-bar"><span class="branch-pill"><?= Web::isAdmin() ? 'Admin portal' : 'Employee portal' ?></span></div>
       <nav aria-label="Main">
-        <?php foreach ($navigation as [$label, $address, $active]): ?>
-          <a href="<?= hr_url($address) ?>"<?= preg_match("#$active#", App::currentPath()) ? ' class="active" aria-current="page"' : '' ?>><?= e($label) ?></a>
+        <?php foreach ($navigation as $entry): [$label, $address, $active] = $entry; ?>
+          <a href="<?= hr_url($address) ?>"<?= preg_match("#$active#", App::currentPath()) ? ' class="active" aria-current="page"' : '' ?>><?= e($label) ?><?php if ($entry[3] ?? 0): ?> <span class="badge text-bg-danger" title="Waiting for you"><?= $entry[3] ?></span><?php endif ?></a>
         <?php endforeach ?>
       </nav>
       <div class="account">

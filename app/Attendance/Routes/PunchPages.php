@@ -5,16 +5,19 @@ namespace Attendance\Routes;
 
 use Attendance\Services\Files;
 use Attendance\Services\MobilePunches;
-use Attendance\Services\Settings;
+use Attendance\Services\Offices;
+use Attendance\Services\Selfies;
+use Attendance\Services\Teams;
 use Attendance\Web;
 use MedCare\Clock;
 use MedCare\Db;
+use MedCare\Upload;
 use MedCare\Validation;
 use MedCare\ValidationError;
 use Portal\Request;
 use Portal\Response;
 
-/** Marking the attendance on the phone, and the list of these punches for the admins. */
+/** Marking the attendance on the phone, and the list of these punches for admins and supervisors. */
 final class PunchPages
 {
     public static function mark(Db $db): Response
@@ -29,10 +32,20 @@ final class PunchPages
                     }
                     $place[] = (float) $value;
                 }
-                $punch = MobilePunches::mark($db, Web::actor(), Web::user()['id'], Request::form('kind'), ...$place);
+                if (!Upload::isSent('selfie')) {
+                    throw new ValidationError('The selfie is missing. Please allow the camera and try again.');
+                }
+                $selfie = Selfies::store(Upload::receive('selfie', Selfies::MAX_MB));
+                try {
+                    $punch = MobilePunches::mark($db, Web::actor(), Web::user()['id'], Request::form('kind'), ...[...$place, $selfie]);
+                } catch (\Throwable $error) {
+                    Selfies::delete($selfie);
+                    throw $error;
+                }
                 $label = MobilePunches::PLACES[$punch['place']] . ' ' . MobilePunches::KINDS[$punch['kind']];
                 return "$label saved at " . substr($punch['at'], 11) . '.' . ($punch['place'] === 'OFFICE' ? ''
-                    : ' You are ' . MobilePunches::distanceLabel($punch['distance']) . ' from the office. It counts when the admin has approved it.'
+                    : ' You are ' . MobilePunches::distanceLabel($punch['distance']) . ' from ' . $punch['office'] . '. It counts when '
+                        . Teams::decider($db, Web::user()) . ' has approved it.'
                     . ($punch['accuracy'] > MobilePunches::MAX_ACCURACY ? ' Your phone gave only a rough location: please switch on GPS and exact location.' : ''));
             }, '', '/my/mark');
         }
@@ -40,7 +53,8 @@ final class PunchPages
         $punches = MobilePunches::all($db, ['employee' => Web::user()['id'], 'from' => Clock::addDays($today, -30), 'to' => $today]);
         $last = array_values(array_filter($punches, static fn (array $punch): bool
             => $punch['status'] !== 'REJECTED' && strtotime($punch['at']) > time() - 16 * 3600))[0] ?? null;
-        return Web::page('my/mark', 'Mark attendance', ['punches' => $punches, 'settings' => Settings::all($db),
+        return Web::page('my/mark', 'Mark attendance', ['punches' => $punches, 'offices' => Offices::all($db),
+            'decider' => Teams::decider($db, Web::user()),
             'next' => ($last['kind'] ?? 'OUT') === 'IN' ? 'OUT' : 'IN']);
     }
 
@@ -60,8 +74,15 @@ final class PunchPages
     public static function index(Db $db): Response
     {
         $filter = self::filter();
-        return Web::page('admin/punches', 'Phone attendance', ['filter' => $filter, 'punches' => MobilePunches::all($db, $filter),
-            'waiting' => MobilePunches::all($db, ['status' => 'PENDING']), 'settings' => Settings::all($db)]);
+        return Web::page('admin/punches', 'Phone attendance', ['filter' => $filter, 'punches' => MobilePunches::all($db, $filter, team: Web::team()),
+            'waiting' => MobilePunches::all($db, ['status' => 'PENDING'], team: Web::team()), 'offices' => Offices::all($db)]);
+    }
+
+    public static function selfie(Db $db, int $id): Response
+    {
+        $punch = MobilePunches::get($db, $id);
+        Web::requireTeam($punch['employee_id']);
+        return Response::inline(Selfies::file($punch), 'image/jpeg');
     }
 
     public static function export(Db $db): Response
@@ -78,9 +99,12 @@ final class PunchPages
             if (!in_array($decision, ['approve', 'reject'], true) || !$ids) {
                 throw new ValidationError('Please tick the punches first.');
             }
+            foreach ($ids as $id) {
+                Web::requireTeam(MobilePunches::get($db, $id)['employee_id']);
+            }
             $count = MobilePunches::decide($db, Web::actor(), $ids, $decision === 'approve',
                 mb_substr(Validation::squash(Request::form('note')), 0, 300));
             return "$count punch(es) " . ($decision === 'approve' ? 'approved. They count for the attendance now.' : 'rejected. They do not count.');
-        }, '', '/admin/punches', $filter);
+        }, '', Web::area() . '/punches', $filter);
     }
 }

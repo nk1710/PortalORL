@@ -13,8 +13,10 @@ use Attendance\Services\Holidays;
 use Attendance\Services\Leaves;
 use Attendance\Services\Payroll;
 use Attendance\Services\Settings;
+use Attendance\Services\Teams;
 use Attendance\Web;
 use MedCare\AppError;
+use MedCare\BadValue;
 use MedCare\Clock;
 use MedCare\Db;
 use MedCare\FormReader;
@@ -49,6 +51,7 @@ final class MyPages
             'unpaid' => $settings['count_days'] === 'TIME' ? $total['missing'] : 0,
             'balance' => Leaves::balance($db, Web::user()),
             'holidays' => array_slice(Holidays::between($db, $today, Clock::addDays($today, 120), Web::user()['branch']), 0, 4),
+            'supervisor' => Teams::decider($db, Web::user()),
             'open' => count(Leaves::all($db, $id, 'PENDING')) + count(Corrections::all($db, $id, 'PENDING')),
         ]);
     }
@@ -75,7 +78,7 @@ final class MyPages
             try {
                 $form->check();
                 Corrections::request($db, Web::actor(), self::id(), $day, $in, $out, $reason);
-                Shared::flash('Your request was sent to the admin.');
+                Shared::flash('Your request was sent to ' . Teams::decider($db, Web::user()) . '.');
                 return Web::redirect('/my/regularize');
             } catch (AppError $error) {
                 Shared::flashErrors($error);
@@ -111,7 +114,7 @@ final class MyPages
                 $values = self::readLeave($form);
                 $form->check();
                 Leaves::request($db, Web::actor(), self::id(), $values);
-                Shared::flash('Your leave request was sent to the admin.');
+                Shared::flash('Your leave request was sent to ' . Teams::decider($db, Web::user()) . '.');
                 return Web::redirect('/my/leave');
             } catch (AppError $error) {
                 Shared::flashErrors($error);
@@ -135,13 +138,26 @@ final class MyPages
             ((int) $year + 1) . '-12-31', Web::user()['branch'])]);
     }
 
+    /** Everybody can guess a first name, so money is only shown after the password was changed. */
+    private static function hasOwnPassword(): bool
+    {
+        return !Web::user()['must_change_password'];
+    }
+
     public static function payslips(Db $db): Response
     {
+        if (!self::hasOwnPassword()) {
+            Shared::flash('Please choose your own password first. Then you can see your payslips.', 'info');
+            return Web::redirect('/my/password');
+        }
         return Web::page('my/payslips', 'Payslips', ['slips' => Payroll::slipsOf($db, self::id())]);
     }
 
     public static function payslip(Db $db, int $id): Response
     {
+        if (!self::hasOwnPassword()) {
+            return Web::redirect('/my/payslips');
+        }
         $slip = Payroll::slip($db, $id);
         if ($slip['employee_id'] !== self::id() || $slip['status'] !== 'FINAL') {
             throw new NotFoundError('Payslip not found.');
@@ -152,7 +168,33 @@ final class MyPages
 
     public static function profile(Db $db): Response
     {
-        return Web::page('my/profile', 'My details', ['employee' => Employees::get($db, self::id())]);
+        return Web::page('my/profile', 'My details', ['employee' => Employees::get($db, self::id()),
+            'supervisor' => Teams::decider($db, Web::user()), 'showsBank' => self::hasOwnPassword()]);
+    }
+
+    /** The first login of somebody whose mobile number nobody has entered. */
+    public static function start(Db $db): Response
+    {
+        if (Web::user()['phone'] !== '') {
+            return Web::redirect('/my');
+        }
+        if (Request::method() === 'POST') {
+            try {
+                $form = new FormReader();
+                $phone = $form->parsed('phone', 'Mobile number', static function (string $value): string {
+                    $phone = Validation::phone($value);
+                    return $phone[0] >= '6' ? $phone : throw new BadValue('must be an Indian mobile number');
+                });
+                $form->check();
+                Accounts::complete($db, Web::actor(), Web::user(), $phone, Request::form('password'), Request::form('password_repeat'));
+                Web::logIn($db, Web::EMPLOYEE, self::id());
+                Shared::flash("Everything is saved. From now on, log in with your mobile number $phone and your password.");
+                return Web::redirect('/my');
+            } catch (AppError $error) {
+                Shared::flashErrors($error);
+            }
+        }
+        return Web::page('my/start', 'Complete your login', ['needsPassword' => !self::hasOwnPassword()]);
     }
 
     public static function password(Db $db): Response
@@ -168,6 +210,7 @@ final class MyPages
                 Shared::flashErrors($error);
             }
         }
-        return Web::page('my/password', 'Change password', ['isFirst' => (bool) Web::user()['must_change_password']]);
+        return Web::page('my/password', 'Change password', ['isFirst' => !self::hasOwnPassword(),
+            'canWait' => Web::firstStep() === null]);
     }
 }

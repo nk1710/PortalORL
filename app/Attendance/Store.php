@@ -54,12 +54,15 @@ final class Store
         return $file;
     }
 
-    public static function backUpDaily(Db $db): void
+    /** @return bool whether this is the first call of the day */
+    public static function backUpDaily(Db $db): bool
     {
         $today = str_replace('-', '', Clock::today());
         if (!glob(Paths::folder('attendance/backups') . "/attendance-$today-*-daily.db")) {
             self::backUp($db, 'daily');
+            return true;
         }
+        return false;
     }
 
     /** Path for a new file that is deleted after the download. */

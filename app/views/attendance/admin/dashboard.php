@@ -44,6 +44,7 @@ $waiting = count($leaves) + count($corrections);
         <?php if ($remote): ?><li><strong><?= $remote ?> remote punch(es)</strong> wait for approval. <a href="<?= hr_url('/admin/punches') ?>">Phone attendance</a></li><?php endif ?>
         <li><?= $lastPunch ? 'Punches are imported until <strong>' . e(Clock::displayDatetime($lastPunch)) . '</strong>.' : 'No punches are imported yet.' ?> <a href="<?= hr_url('/admin/import') ?>">Import</a></li>
         <?php if ($withoutDevice): ?><li><?= $withoutDevice ?> employee(s) have no biometric ID. <a href="<?= hr_url('/admin/employees') ?>">Employees</a></li><?php endif ?>
+        <?php if ($withoutSupervisor): ?><li><?= $withoutSupervisor ?> employee(s) have no supervisor, so only the admins decide about them. <a href="<?= hr_url('/admin/supervisors') ?>">Supervisors</a></li><?php endif ?>
         <?php if ($withoutLogin): ?><li><?= $withoutLogin ?> employee(s) have no login. <a href="<?= hr_url('/admin/employees') ?>">Employees</a></li><?php endif ?>
         <li><?= $month ? 'Salary of ' . e(Month::name($month['month'])) . ': ' . ($month['status'] === 'FINAL' ? 'final' : 'draft') . ', ' . money($month['net']) : 'No salary is calculated yet.' ?> <a href="<?= hr_url('/admin/salary') ?>">Salary</a></li>
       </ul>

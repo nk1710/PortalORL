@@ -7,6 +7,7 @@ use Attendance\Month;
 use Attendance\Services\Accounts;
 use Attendance\Services\Days;
 use Attendance\Services\Leaves;
+use Attendance\Services\Offices;
 use Attendance\Services\Payroll;
 use Attendance\Services\Settings;
 use Attendance\Services\Shifts;
@@ -30,7 +31,6 @@ final class SettingsPages
     /** Whole numbers: key => [label, smallest, largest] */
     private const NUMBERS = [
         'week_off' => ['Weekly day off', 0, 7],
-        'office_radius' => ['Radius of the office', 10, 5000],
         'grace_minutes' => ['Minutes allowed to be late', 0, 240],
         'full_day_percent' => ['Share of the shift for a full day', 1, 100],
         'half_day_percent' => ['Share of the shift for a half day', 1, 100],
@@ -57,12 +57,6 @@ final class SettingsPages
                     'leave_per_month' => $form->parsed('leave_per_month', 'Leave per month', Leaves::parseDays(...)),
                     'leave_carry' => $form->parsed('leave_carry', 'Leave for the next year', Leaves::parseDays(...)),
                     'pf_ceiling' => $form->money('pf_ceiling', 'PF limit'), 'esi_limit' => $form->money('esi_limit', 'ESIC limit')];
-                $values['office_name'] = $form->text('office_name', 'Name of the office', true, 100);
-                foreach (['office_latitude' => ['Latitude', 90], 'office_longitude' => ['Longitude', 180]] as $key => [$label, $limit]) {
-                    $values[$key] = $form->parsed($key, $label, static fn (string $value): string
-                        => preg_match('/^-?[0-9]{1,3}(\.[0-9]{1,8})?$/D', $value) && abs((float) $value) <= $limit
-                            ? $value : throw new BadValue('is not a number such as 28.5407'));
-                }
                 $values['pf_esi_from'] = $form->parsed('pf_esi_from', 'First month with PF and ESIC', Month::parse(...));
                 foreach (self::NUMBERS as $key => [$label, $minimum, $maximum]) {
                     $values[$key] = $form->parsed($key, $label, Validation::int(...), true, $minimum, $maximum);
@@ -84,7 +78,33 @@ final class SettingsPages
                 Shared::flashErrors($error);
             }
         }
-        return Web::page('admin/settings', 'Settings', ['settings' => Settings::all($db)]);
+        return Web::page('admin/settings', 'Settings', ['settings' => Settings::all($db), 'offices' => Offices::all($db)]);
+    }
+
+    /** @return array{string, float, float, int} name, latitude, longitude and radius */
+    private static function readOffice(): array
+    {
+        $form = new FormReader();
+        $degrees = static fn (string $key, string $label, int $limit): float => (float) $form->parsed($key, $label,
+            static fn (string $value): string => preg_match('/^-?[0-9]{1,3}(\.[0-9]{1,15})?$/D', $value) && abs((float) $value) <= $limit
+                ? $value : throw new BadValue('is not a number such as 28.5407'));
+        $office = [$form->text('name', 'Name of the place', true, 100), $degrees('latitude', 'Latitude', 90),
+            $degrees('longitude', 'Longitude', 180), (int) $form->parsed('radius', 'Radius', Validation::int(...), true, 10, 5000)];
+        $form->check();
+        return $office;
+    }
+
+    public static function addOffice(Db $db): Response
+    {
+        return Web::run(static fn () => Offices::save($db, Web::actor(), null, ...self::readOffice()), 'The place was added.', '/admin/settings');
+    }
+
+    public static function editOffice(Db $db, int $id): Response
+    {
+        if (Request::form('action') === 'delete') {
+            return Web::run(static fn () => Offices::delete($db, Web::actor(), $id), 'The place was removed.', '/admin/settings');
+        }
+        return Web::run(static fn () => Offices::save($db, Web::actor(), $id, ...self::readOffice()), 'The place was saved.', '/admin/settings');
     }
 
     public static function shifts(Db $db): Response

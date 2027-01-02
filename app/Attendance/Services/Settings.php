@@ -17,11 +17,6 @@ final class Settings
         'week_off' => 2, // of new employees, see Employees::WEEK_OFF
         'count_days' => 'PUNCH', // see Days::COUNTED_BY
         'grace_minutes' => 15,
-        // Attendance on the phone: closer than the radius in metres is the office
-        'office_name' => 'ORL International Hospital, Jasola',
-        'office_latitude' => '28.5407197',
-        'office_longitude' => '77.295892',
-        'office_radius' => 100,
         'full_day_percent' => 75,
         'half_day_percent' => 50,
         'lates_per_half_day' => 0,

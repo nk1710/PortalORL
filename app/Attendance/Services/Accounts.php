@@ -22,6 +22,16 @@ final class Accounts
     /** Checked when the user name is unknown, so both cases take the same time. */
     private const DUMMY_HASH = '$2y$12$41f1F8B4MSqBaq01yh5c1eqC9hmC/OBkha33PEdu1RQbDj1UWniq.';
 
+    /** A new password of an employee. What everybody knows about somebody is no password. */
+    private static function ownHash(array $employee, string $phone, string $new, string $repeated): string
+    {
+        $plain = mb_strtolower(trim($new));
+        if (in_array($plain, [Employees::firstName($employee['name']), mb_strtolower($employee['name']), mb_strtolower($employee['code']), $phone], true)) {
+            throw new ValidationError('Please choose a password that others cannot guess, not your name, ID or mobile number.');
+        }
+        return self::hash($new, $repeated);
+    }
+
     private static function hash(string $password, string $repeated): string
     {
         if ($password !== $repeated) {
@@ -126,7 +136,8 @@ final class Accounts
      */
     public static function checkEmployee(Db $db, string $username, string $password): ?int
     {
-        $rows = $db->all('SELECT id, code, name, phone, password_hash FROM employees WHERE login_active = 1 AND password_hash IS NOT NULL');
+        $rows = $db->all('SELECT id, code, name, phone, password_hash, must_change_password FROM employees '
+            . 'WHERE login_active = 1 AND password_hash IS NOT NULL AND (left_on IS NULL OR left_on >= ?)', [Clock::today()]);
         $username = trim($username);
         try {
             $phone = Validation::phone($username);
@@ -144,7 +155,9 @@ final class Accounts
             $found = array_filter($rows, $test);
             if ($found) {
                 $fitting = array_values(array_filter($found,
-                    static fn (array $row): bool => self::matches($password, $row['password_hash'])));
+                    // Phones like to start with a capital letter, and the first password has only small ones.
+                    static fn (array $row): bool => self::matches($row['must_change_password'] ? mb_strtolower(trim($password)) : $password,
+                        $row['password_hash'])));
                 return count($fitting) === 1 ? $fitting[0]['id'] : null;
             }
         }
@@ -152,7 +165,7 @@ final class Accounts
         return null;
     }
 
-    /** Sets the first name as password, which the employee has to change at the first login, and returns it. */
+    /** Sets the first name as password and returns it. The employee can keep it, but sees no payslips until it is changed. */
     public static function resetEmployee(Db $db, Actor $actor, array $employee): string
     {
         $password = Employees::firstName($employee['name']);
@@ -165,16 +178,39 @@ final class Accounts
         return $password;
     }
 
+    /**
+     * The first login of somebody whose mobile number is missing: saves the number, and the own password unless there is one.
+     * From then on the number works as user name.
+     */
+    public static function complete(Db $db, Actor $actor, array $employee, string $phone, string $new, string $repeated): void
+    {
+        $hash = $employee['must_change_password'] ? self::ownHash($employee, $phone, $new, $repeated) : null;
+        $db->transaction(static function () use ($db, $actor, $employee, $phone, $hash): void {
+            if (Employees::get($db, $employee['id'])['phone'] !== '') {
+                throw new ValidationError('Your mobile number is saved already. Please ask the admin to change it.');
+            }
+            if ($db->row('SELECT 1 FROM employees WHERE phone = ? AND id <> ? AND (left_on IS NULL OR left_on >= ?)',
+                [$phone, $employee['id'], Clock::today()])) {
+                throw new ValidationError('This mobile number belongs to another employee. Please check it, or ask the admin.');
+            }
+            $db->update('employees', $employee['id'], ['phone' => $phone]
+                + ($hash ? ['password_hash' => $hash, 'must_change_password' => 0] : []));
+            Audit::record($db, $actor, 'COMPLETE_LOGIN', 'login', $employee['code'], new: ['phone' => $phone]
+                + ($hash ? ['password' => 'changed'] : []));
+        });
+    }
+
+    /** @param string $current not needed as long as the password is the first name, because the login has just asked for it */
     public static function changeOwn(Db $db, Actor $actor, array $employee, string $current, string $new,
                                      string $repeated): void
     {
-        if (!self::matches($current, $employee['password_hash'])) {
+        if (!$employee['must_change_password'] && !self::matches($current, $employee['password_hash'])) {
             throw new ValidationError('The current password is wrong.');
         }
-        if ($current === $new) {
+        if (self::matches($new, $employee['password_hash'])) {
             throw new ValidationError('Please choose a password that is different from the current one.');
         }
-        $hash = self::hash($new, $repeated);
+        $hash = self::ownHash($employee, $employee['phone'], $new, $repeated);
         $db->transaction(static function () use ($db, $actor, $employee, $hash): void {
             $db->update('employees', $employee['id'], ['password_hash' => $hash, 'must_change_password' => 0]);
             Audit::record($db, $actor, 'CHANGE_PASSWORD', 'employee', $employee['code']);

@@ -3,9 +3,12 @@ declare(strict_types=1);
 
 namespace Attendance;
 
+use Attendance\Services\Teams;
 use MedCare\Actor;
 use MedCare\AppError;
+use MedCare\Clock;
 use MedCare\Db;
+use MedCare\NotFoundError;
 use MedCare\Web as Shared;
 use Portal\Paths;
 use Portal\Request;
@@ -21,12 +24,16 @@ final class Web
 {
     public const ADMIN = 'admin';
     public const EMPLOYEE = 'employee';
-    /** Tables with the accounts of each portal */
-    private const TABLES = [self::ADMIN => 'admins', self::EMPLOYEE => 'employees'];
+    /** An employee with a team, for the pages below /team */
+    public const SUPERVISOR = 'supervisor';
     private const IDLE_SECONDS = [self::ADMIN => 2 * 3600, self::EMPLOYEE => 3600];
 
     private static ?array $user = null;
     private static string $kind = '';
+    /** @var list<int> ids of the employees below the logged-in one */
+    private static array $team = [];
+    /** @var array{requests: int, punches: int} */
+    private static array $waiting = ['requests' => 0, 'punches' => 0];
 
     public static function startSession(): void
     {
@@ -45,23 +52,33 @@ final class Web
 
     public static function loadUser(Db $db): void
     {
-        self::$user = null;
-        self::$kind = '';
+        self::forget();
         $kind = $_SESSION['kind'] ?? '';
-        if (!isset(self::TABLES[$kind])) {
+        if (!isset(self::IDLE_SECONDS[$kind])) {
             return;
         }
         $user = self::find($db, $kind, (int) $_SESSION['user_id']);
         if ($user && hash_equals($_SESSION['credential'], self::credential($user))) {
             self::$user = $user;
             self::$kind = $kind;
+            self::$team = $kind === self::EMPLOYEE ? Teams::members($db, $user['id']) : [];
+            self::$waiting = self::decides() ? Teams::waiting($db, self::team()) : self::$waiting;
         }
+    }
+
+    private static function forget(): void
+    {
+        self::$user = null;
+        self::$kind = '';
+        self::$team = [];
+        self::$waiting = ['requests' => 0, 'punches' => 0];
     }
 
     private static function find(Db $db, string $kind, int $id): ?array
     {
-        $active = $kind === self::ADMIN ? 'active' : 'login_active';
-        return $db->row('SELECT * FROM ' . self::TABLES[$kind] . " WHERE id = ? AND $active = 1", [$id]);
+        return $kind === self::ADMIN ? $db->row('SELECT * FROM admins WHERE id = ? AND active = 1', [$id])
+            : $db->row('SELECT * FROM employees WHERE id = ? AND login_active = 1 AND (left_on IS NULL OR left_on >= ?)',
+                [$id, Clock::today()]);
     }
 
     /** Changes with the password, so a reset logs out every device. */
@@ -82,8 +99,7 @@ final class Web
     {
         $_SESSION = ['seen' => time()];
         session_regenerate_id(true);
-        self::$user = null;
-        self::$kind = '';
+        self::forget();
     }
 
     public static function user(): ?array
@@ -101,10 +117,63 @@ final class Web
         return self::$kind === self::EMPLOYEE;
     }
 
-    /** Who is written into the audit log: the user name of an admin or the ID of an employee. */
+    /** An employee who decides about others. */
+    public static function isSupervisor(): bool
+    {
+        return self::$team !== [];
+    }
+
+    private static function decides(): bool
+    {
+        return self::isAdmin() || self::isSupervisor();
+    }
+
+    /** The employees about whom the user decides. Null is everybody. @return list<int>|null */
+    public static function team(): ?array
+    {
+        return self::isAdmin() ? null : self::$team;
+    }
+
+    /** Every page for admins and supervisors calls this before it shows or changes the data of one employee. */
+    public static function requireTeam(int $employeeId): void
+    {
+        if (!self::isAdmin() && !in_array($employeeId, self::$team, true)) {
+            throw new NotFoundError('This employee is not in your team.');
+        }
+    }
+
+    /** Start of the addresses of the pages that admins and supervisors share. */
+    public static function area(): string
+    {
+        return self::isAdmin() ? '/admin' : '/team';
+    }
+
+    /** What waits for a decision of the user. @return array{requests: int, punches: int} */
+    public static function waiting(): array
+    {
+        return self::$waiting;
+    }
+
+    /** The page that an employee has to fill in before all others, or null. */
+    public static function firstStep(): ?string
+    {
+        return match (true) {
+            !self::isEmployee() => null,
+            self::$user['phone'] === '' => '/my/start',
+            // Everybody can guess a first name, and a supervisor decides about the salary of others.
+            self::isSupervisor() && self::$user['must_change_password'] => '/my/password',
+            default => null,
+        };
+    }
+
+    /** Who is written into the audit log: the user name of an admin, the ID of an employee, or the name of a supervisor. */
     public static function actor(): Actor
     {
-        return new Actor(self::$user['id'], self::$user[self::isAdmin() ? 'username' : 'code']);
+        return new Actor(self::$user['id'], match (true) {
+            self::isAdmin() => self::$user['username'],
+            str_starts_with(App::currentPath(), '/team') => self::$user['name'] . ' (' . self::$user['code'] . ')',
+            default => self::$user['code'],
+        });
     }
 
     public static function page(string $view, string $title, array $data = [], int $status = 200): Response

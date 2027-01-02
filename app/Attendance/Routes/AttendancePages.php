@@ -10,11 +10,11 @@ use Attendance\Services\Employees;
 use Attendance\Services\Files;
 use Attendance\Services\Holidays;
 use Attendance\Services\Leaves;
-use Attendance\Services\MobilePunches;
 use Attendance\Services\Payroll;
 use Attendance\Services\Punches;
 use Attendance\Services\Settings;
 use Attendance\Services\Shifts;
+use Attendance\Services\Teams;
 use Attendance\Store;
 use Attendance\Web;
 use MedCare\AppError;
@@ -31,7 +31,7 @@ use MedCare\Web as Shared;
 use Portal\Request;
 use Portal\Response;
 
-/** Pages of an admin for attendance, requests and holidays. */
+/** Attendance, requests and holidays. Supervisors use some of these pages too, only for their team. */
 final class AttendancePages
 {
     private const MAX_UPLOAD_MB = 15;
@@ -72,7 +72,7 @@ final class AttendancePages
             'employees' => count($employees), 'today' => $today, 'yesterday' => $yesterday,
             'counts' => [$today => $count($today), $yesterday => $count($yesterday)],
             'leaves' => Leaves::all($db, null, 'PENDING'), 'corrections' => Corrections::all($db, null, 'PENDING'),
-            'remote' => MobilePunches::waiting($db), 'lastPunch' => Punches::lastOfMachine($db, '2000-01-01', Clock::addDays($today, 2)),
+            'remote' => Web::waiting()['punches'], 'withoutSupervisor' => Teams::without($db), 'lastPunch' => Punches::lastOfMachine($db, '2000-01-01', Clock::addDays($today, 2)),
             'withoutLogin' => count(array_filter($employees, static fn (array $row): bool => $row['password_hash'] === null)),
             'withoutDevice' => count(array_filter($employees, static fn (array $row): bool => $row['device_code'] === '')),
             'holidays' => array_slice(Holidays::between($db, $today, Clock::addDays($today, 60)), 0, 4),
@@ -92,6 +92,8 @@ final class AttendancePages
     private static function loadMonth(Db $db, string $month, string $branch, int $department): array
     {
         $days = Days::between($db, Month::first($month), Month::last($month));
+        $team = Web::team();
+        $days = $team === null ? $days : array_intersect_key($days, array_flip($team));
         $employees = array_values(array_filter($db->all(...Employees::search('', $branch, $department, 'all')),
             static fn (array $employee): bool => isset($days[$employee['id']])));
         return [$employees, $days];
@@ -123,6 +125,7 @@ final class AttendancePages
 
     public static function employee(Db $db, int $id): Response
     {
+        Web::requireTeam($id);
         $month = Month::from(Request::query('month'));
         $days = Days::between($db, Month::first($month), Month::last($month), $id)[$id] ?? [];
         $day = Request::query('day');
@@ -156,6 +159,7 @@ final class AttendancePages
 
     public static function correct(Db $db, int $id): Response
     {
+        Web::requireTeam($id);
         return Web::run(static function () use ($db, $id): string {
             $form = new FormReader();
             $day = $form->parsed('day', 'Day', Validation::date(...));
@@ -166,7 +170,7 @@ final class AttendancePages
             $form->check();
             Corrections::set($db, Web::actor(), $id, $day, $status, $in, $out, $reason);
             return 'The attendance of ' . Clock::displayDate($day) . ' was changed.';
-        }, '', "/admin/attendance/$id", ['month' => Month::from(substr(Request::form('day'), 0, 7))]);
+        }, '', Web::area() . "/attendance/$id", ['month' => Month::from(substr(Request::form('day'), 0, 7))]);
     }
 
     public static function import(Db $db): Response
@@ -250,37 +254,40 @@ final class AttendancePages
     public static function requests(Db $db): Response
     {
         $isOpen = Request::query('show') !== 'all';
-        $leaves = Leaves::all($db, null, $isOpen ? 'PENDING' : null);
+        $leaves = Leaves::all($db, null, $isOpen ? 'PENDING' : null, team: Web::team());
         $balances = [];
         foreach ($leaves as $leave) {
             $balances[$leave['employee_id']] ??= Leaves::balance($db, Employees::get($db, $leave['employee_id']));
         }
         return Web::page('admin/requests', 'Requests', ['isOpen' => $isOpen, 'leaves' => $leaves, 'balances' => $balances,
-            'corrections' => Corrections::all($db, null, $isOpen ? 'PENDING' : null),
-            'employees' => $db->all(...Employees::search('', '', 0, 'active'))]);
+            'corrections' => Corrections::all($db, null, $isOpen ? 'PENDING' : null, team: Web::team()),
+            'employees' => array_filter($db->all(...Employees::search('', '', 0, 'active')),
+                static fn (array $employee): bool => Web::team() === null || in_array($employee['id'], Web::team(), true))]);
     }
 
     private static function decide(callable $decide, int $id): Response
     {
         $approve = Request::form('decision') === 'approve';
         return Web::run(static fn () => $decide($id, $approve, mb_substr(Validation::squash(Request::form('note')), 0, 300)),
-            $approve ? 'The request was approved.' : 'The request was rejected.', '/admin/requests',
+            $approve ? 'The request was approved.' : 'The request was rejected.', Web::area() . '/requests',
             ['show' => Request::form('show') === 'all' ? 'all' : '']);
     }
 
     public static function decideLeave(Db $db, int $id): Response
     {
+        Web::requireTeam(Leaves::owner($db, $id));
         return self::decide(static fn (int $id, bool $approve, string $note)
             => Leaves::decide($db, Web::actor(), $id, $approve, $note), $id);
     }
 
     public static function decideRegularization(Db $db, int $id): Response
     {
+        Web::requireTeam(Corrections::owner($db, $id));
         return self::decide(static fn (int $id, bool $approve, string $note)
             => Corrections::decide($db, Web::actor(), $id, $approve, $note), $id);
     }
 
-    /** Leave that an admin enters for an employee, for example after a phone call. */
+    /** Leave that is entered for an employee, for example after a phone call. */
     public static function addLeave(Db $db): Response
     {
         return Web::run(static function () use ($db): void {
@@ -288,8 +295,9 @@ final class AttendancePages
             $employee = $form->int('employee_id', 'Employee');
             $values = MyPages::readLeave($form);
             $form->check();
+            Web::requireTeam($employee);
             Leaves::request($db, Web::actor(), $employee, $values, true);
-        }, 'The leave was entered and approved.', '/admin/requests', ['show' => 'all']);
+        }, 'The leave was entered and approved.', Web::area() . '/requests', ['show' => 'all']);
     }
 
     // --- Holidays -------------------------------------------------------------------------
