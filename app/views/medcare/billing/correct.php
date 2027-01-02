@@ -13,8 +13,10 @@ $isCredit = $bill['payment_mode'] === Billing::CREDIT;
 
 <form method="post" action="<?= url("/billing/{$bill['id']}/correct") ?>" class="panel">
   <?= csrf() ?>
-  <h2>Wrong payment mode, patient or doctor</h2>
+  <h2>Wrong date, payment mode, patient or doctor</h2>
   <div class="row g-3">
+    <?= field('bill_date', 'Bill date', substr($value('bill_date'), 0, 10), ['type' => 'date', 'required' => true, 'width' => 'col-md-3',
+        'min' => min(Billing::earliestDate(), substr($bill['bill_date'], 0, 10)), 'max' => $today]) ?>
     <?php if (!$isCredit): ?>
     <div class="col-md-3"><label class="form-label" for="payment_mode">Payment mode</label>
       <select class="form-select" id="payment_mode" name="payment_mode"><?php foreach (Payments::MODES as $mode): ?><option<?= selected($mode === $value('payment_mode')) ?>><?= e($mode) ?></option><?php endforeach ?></select></div>
@@ -25,6 +27,7 @@ $isCredit = $bill['payment_mode'] === Billing::CREDIT;
     <?= field('doctor_name', 'Doctor name', $value('doctor_name'), ['width' => 'col-md-6', 'maxlength' => 100]) ?>
     <?= field('prescription_ref', 'Prescription reference', $value('prescription_ref'), ['width' => 'col-md-6', 'maxlength' => 100]) ?>
     <?= field('reason', 'Reason', $posted ? Request::form('reason') : '', ['required' => true, 'width' => 'col-12', 'minlength' => 3, 'maxlength' => 300]) ?>
+    <?php if (!$isCredit): ?><div class="col-12 form-text mt-2">With another bill date, the payment moves to that day too.</div><?php endif ?>
     <div class="col-12"><button class="btn btn-primary"><?= Web::isManager() ? 'Save correction' : 'Ask for approval' ?></button></div>
   </div>
 </form>

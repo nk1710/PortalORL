@@ -7,7 +7,7 @@ use MedCare\Web;
 $navigation = [
     ['Dashboard', '/', true, '^/$'],
     ['Billing', '/billing/new', true, '^/billing'],
-    ['Bill requests', '/requests', true, '^/requests'],
+    ['Requests', '/requests', true, '^/requests'],
     ['Medicines', '/medicines', true, '^/medicines(?!/changes)'],
     ['Medicine changes', '/medicines/changes', Web::isManager(), '^/medicines/changes'],
     ['Purchases', '/purchases', true, '^/purchases'],

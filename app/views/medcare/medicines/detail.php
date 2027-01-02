@@ -28,6 +28,7 @@ $tiles = [
       <?php if (!$product['active']): ?><span class="badge text-bg-secondary">Inactive</span><?php endif ?></div></div>
   <a class="btn btn-primary" href="<?= url("/medicines/{$product['id']}/edit") ?>">Edit</a>
 </div>
+<?= view('medcare/medicines/waiting', ['requests' => $requests]) ?>
 <div class="row g-3 mb-3">
   <?php foreach ($tiles as $label => $text): ?>
   <div class="col-6 col-md-4"><div class="tile"><div class="label"><?= e($label) ?></div><div class="fs-5 fw-semibold"><?= e($text) ?></div></div></div>
@@ -44,9 +45,10 @@ $tiles = [
       <td><?= e($batch['vendor']) ?></td>
       <td class="text-nowrap"><?php if ($batch['expiry_date']): ?><?= show_date($batch['expiry_date']) ?>
           <?php if ($batch['expiry_date'] < $today): ?><span class="badge text-bg-danger">Expired</span><?php endif ?>
+        <?php elseif (!Web::isManager() && in_array($batch['id'], array_column($requests, 'batch_id'), true)): ?><span class="badge text-bg-warning">Waiting for approval</span>
         <?php else: ?><form method="post" action="<?= url("/medicines/batches/{$batch['id']}/expiry") ?>" class="d-flex gap-2"><?= csrf() ?>
           <input class="form-control form-control-sm date-input" type="date" name="expiry_date" required aria-label="Expiry date of batch <?= e($batch['batch_no']) ?>">
-          <button class="btn btn-sm btn-outline-primary">Save</button></form><?php endif ?></td>
+          <button class="btn btn-sm btn-outline-primary"><?= Web::isManager() ? 'Save' : 'Send for approval' ?></button></form><?php endif ?></td>
       <td class="num"><?= money_or_dash($batch['list_mrp']) ?></td>
       <td class="num"><?= money_or_dash($batch['rate']) ?></td>
       <td class="num"><?= money_or_dash($batch['purchase_price']) ?></td>

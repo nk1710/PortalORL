@@ -1,13 +1,20 @@
 <?php
 use MedCare\Services\Products;
 use MedCare\Units;
+use MedCare\Web;
 use Portal\Request;
 
 $posted = Request::method() === 'POST';
+// Staff add medicines themselves, but their changes of a saved one have to be approved.
+$isRequest = $product && !Web::isManager();
 /** What the user typed, or else the saved value. */
 $value = static fn (string $name, mixed $saved): string => $posted ? Request::form($name) : (string) $saved;
-$price = static function (string $name, string $label) use ($product, $value, $unknown_prices): string {
+$price = static function (string $name, string $label) use ($product, $value, $unknown_prices, $isRequest): string {
     $saved = Units::rupees($product[$name] ?? null);
+    if ($isRequest && $name === 'mrp' && $product['mrp']) {
+        return field($name, $label, $saved, ['type' => 'number', 'width' => 'col-md-3', 'disabled' => true,
+            'help' => 'Only a manager or an admin can change the MRP.']);
+    }
     // Only fields with a saved value to compare with ask for the PIN.
     return field($name, $label, $value($name, $saved), ['type' => 'number', 'width' => 'col-md-3', 'min' => '0.01', 'step' => '0.01',
         'data-original' => $product && !in_array($name, $unknown_prices, true) ? $saved : null]);
@@ -17,6 +24,10 @@ $defaultGst = Units::formatRate($store['default_gst_rate']);
 $savedGst = $product ? Units::formatRate($product['gst_rate']) : $defaultGst;
 ?>
 <div class="page-head"><h1><?= e($product ? "Edit {$product['name']}" : 'Add medicine') ?></h1></div>
+<?php if ($isRequest): ?>
+<div class="alert alert-info"><strong>Your changes are not used at once.</strong> They go to your manager. The medicine really changes only when the manager or an admin approves them.</div>
+<?php endif ?>
+<?= $product ? view('medcare/medicines/waiting', ['requests' => $requests]) : '' ?>
 <form method="post" class="panel"<?= $product ? ' data-protected' : '' ?>>
   <?= csrf() ?>
   <div class="row g-3">
@@ -55,10 +66,10 @@ $savedGst = $product ? Units::formatRate($product['gst_rate']) : $defaultGst;
         <label class="form-check-label" for="update_batches">Also use changed prices for batches now in stock</label>
         <?php if ($own_prices): ?><div class="form-text"><?= $own_prices . ($own_prices === 1 ? ' batch in stock has its' : ' batches in stock have their') ?> own MRP or selling price. If you tick this, a new MRP or selling price replaces it.</div><?php endif ?></div>
     </div>
-    <div class="col-12"><?= pin_fields(true) ?></div>
+    <div class="col-12"><?= pin_fields(true, !$isRequest) ?></div>
     <?php endif ?>
     <div class="col-12">
-      <button class="btn btn-primary">Save</button>
+      <button class="btn btn-primary"><?= $isRequest ? 'Send for approval' : 'Save' ?></button>
       <a class="btn btn-outline-secondary" href="<?= url($product ? "/medicines/{$product['id']}" : '/medicines') ?>">Cancel</a>
     </div>
   </div>

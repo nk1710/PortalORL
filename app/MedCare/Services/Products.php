@@ -135,14 +135,20 @@ final class Products
         }
     }
 
-    /** Inserts without an audit entry. Used by create() and the Excel import. */
-    public static function insert(Db $db, array $data): int
+    /** Throws unless the data can be saved as a new medicine, or as the medicine $id. */
+    public static function check(Db $db, array $data, int $id = 0): void
     {
         self::checkPrices($data);
         if ($data['units_per_pack'] !== null) {
             self::checkUnitsPerPack($data['name'], $data['units_per_pack']);
         }
-        self::checkUnique($db, $data);
+        self::checkUnique($db, $data, $id);
+    }
+
+    /** Inserts without an audit entry. Used by create() and the Excel import. */
+    public static function insert(Db $db, array $data): int
+    {
+        self::check($db, $data);
         return $db->insert('products', $data + ['created_at' => Clock::timestamp()]);
     }
 
@@ -210,7 +216,8 @@ final class Products
         return $open;
     }
 
-    private static function needsPin(Db $db, array $current, array $new): bool
+    /** True when the changes $new of a medicine need the admin PIN and a reason. */
+    public static function needsPin(Db $db, array $current, array $new): bool
     {
         return (bool) array_diff(array_intersect(array_keys($new), self::PROTECTED),
             self::unknownPrices($current, Stock::countOwnPrices($db, $current['id'])));
@@ -226,18 +233,26 @@ final class Products
     public static function update(Db $db, Actor $actor, int $id, array $data, string $pin = '',
                                   string $reason = '', bool $updateBatches = false): bool
     {
-        self::checkPrices($data);
-        if ($data['units_per_pack'] !== null) {
-            self::checkUnitsPerPack($data['name'], $data['units_per_pack']);
-        }
+        self::check($db, $data, $id);
         $current = self::get($db, $id);
         $authorised = self::needsPin($db, $current, self::changes($current, $data)[1]);
         if ($authorised) {
             $reason = Audit::requireReason($reason);
             Pin::verify($db, $pin);
         }
-        return $db->transaction(static function () use ($db, $actor, $id, $data, $reason, $updateBatches,
-                                                        $authorised): bool {
+        return self::save($db, $actor, $id, $data, $authorised, $reason, $updateBatches);
+    }
+
+    /**
+     * Saves changes like update(), but leaves the PIN to the caller: $authorised tells that it was entered.
+     *
+     * $requestedBy is the user who asked for the changes, when $actor only approved them.
+     */
+    public static function save(Db $db, Actor $actor, int $id, array $data, bool $authorised, string $reason = '',
+                                bool $updateBatches = false, string $requestedBy = ''): bool
+    {
+        return $db->transaction(static function () use ($db, $actor, $id, $data, $reason, $updateBatches, $authorised,
+                                                        $requestedBy): bool {
             $current = self::get($db, $id);
             [$old, $new] = self::changes($current, $data);
             if (!$authorised && self::needsPin($db, $current, $new)) {
@@ -246,7 +261,7 @@ final class Products
             if (!$new) {
                 return false;
             }
-            self::checkUnique($db, $data, $id);
+            self::check($db, $data, $id);
             // Without the PIN, only unknown prices were filled in. The batches in stock follow them anyway.
             $salePricesChange = $authorised && (array_key_exists('mrp', $new) || array_key_exists('selling_price', $new));
             $costChanges = $authorised && !empty($new['purchase_price']);
@@ -265,6 +280,9 @@ final class Products
             }
             if ($updateBatches && ($salePricesChange || $costChanges)) {
                 $logged['applied_to_stock'] = 'yes';
+            }
+            if ($requestedBy !== '') {
+                $logged['requested_by'] = $requestedBy;
             }
             Audit::record($db, $actor, 'UPDATE', 'product', $id,
                 ['medicine' => $data['name']] + self::readable($old), $logged, $authorised ? $reason : '');

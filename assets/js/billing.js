@@ -171,6 +171,13 @@
   byId("discount").addEventListener("input", changed);
   byId("discount_type").addEventListener("change", changed);
 
+  // The sale of another day needs a reason.
+  const isOtherDate = () => byId("bill_date").value !== byId("bill_date").defaultValue;
+  byId("bill_date").addEventListener("input", () => {
+    byId("other_date").hidden = !isOtherDate();
+    byId("date_reason").disabled = !isOtherDate();
+  });
+
   const customerPayload = () => {
     const type = byId("customer_type").value;
     if (type === "walkin") return null;
@@ -195,6 +202,8 @@
         request_token: form.dataset.token,
         expected_total: quoted.total,
         payment_mode: byId("payment_mode").value,
+        bill_date: isOtherDate() ? byId("bill_date").value : "",
+        date_reason: byId("date_reason").value,
         bill_type: byId("bill_type").value,
         patient_no: byId("patient_no").value,
         doctor_name: byId("doctor_name").value,

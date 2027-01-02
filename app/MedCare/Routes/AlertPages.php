@@ -5,7 +5,6 @@ namespace MedCare\Routes;
 
 use MedCare\Db;
 use MedCare\Services\Alerts;
-use MedCare\Services\BillRequests;
 use MedCare\Web;
 use Portal\Response;
 
@@ -15,7 +14,7 @@ final class AlertPages
     public static function index(Db $db): Response
     {
         return Response::json(Alerts::load($db, Web::user())
-            + ['pending' => Web::isManager() ? BillRequests::countPending($db) : 0]);
+            + ['pending' => array_sum(Web::waiting($db))]);
     }
 
     public static function seen(Db $db): Response

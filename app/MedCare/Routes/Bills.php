@@ -156,14 +156,17 @@ final class Bills
             if (!preg_match('/^[0-9a-f]{32}$/D', $bill['request_token'])) {
                 $form->errors[] = 'Please reload the page and try again.';
             }
+            $date = $form->parsed('bill_date', 'Bill date', Validation::date(...), false);
             $form->check();
-            $id = Billing::save($db, Web::actor(), $bill + ['customer' => self::readCustomer($data)]);
+            $id = BillRequests::newBill($db, Web::actor(), Web::isManager(), $bill + ['customer' => self::readCustomer($data)],
+                $date, Validation::string($data['date_reason'] ?? ''));
         } catch (SimilarCustomerWarning $warning) {
             return Response::json(['errors' => $warning->errors, 'needs_confirmation' => true], 409);
         } catch (AppError $error) {
             return Response::json(['errors' => $error->errors], 400);
         }
-        Web::flash('Bill saved.');
+        Web::flash(BillRequests::pendingFor($db, $id) ? 'Bill saved with the date of today. It gets the other date when a manager '
+            . 'or admin approves it. Print it after that.' : 'Bill saved.');
         return Response::json(['url' => url("/billing/$id")]);
     }
 

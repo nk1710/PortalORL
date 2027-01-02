@@ -23,6 +23,7 @@ use MedCare\Services\ExcelImport;
 use MedCare\Services\ImportPlan;
 use MedCare\Services\ImportRows;
 use MedCare\Services\Payments;
+use MedCare\Services\MedicineRequests;
 use MedCare\Services\Pin;
 use MedCare\Services\Products;
 use MedCare\Services\Purchases;
@@ -425,7 +426,7 @@ $check('a manager returns without asking', 10000, BillRequests::submit($arjunDb,
 $check('too much cannot be returned', ValidationError::class, $error(static fn () => BillRequests::submit($arjunDb,
     $staff, false, $part, BillRequests::RETURN, ['quantities' => [$partItem => 4], 'refund_mode' => 'CASH'], 'all')));
 
-// Staff change medicines, and the manager and the admin hear of it
+// Changes of medicines: PIN, popup and list
 $seeAll = static function () use ($arjunDb, $user): void {
     foreach (['owner', 'boss', 'arjun_staff'] as $name) {
         Alerts::markSeen($arjunDb, $user($name), Alerts::load($arjunDb, $user($name))['seen']);
@@ -491,6 +492,113 @@ $check('only managers open the list, staff may edit', [HttpError::class, 200, 20
         }
     }, [['arjun_staff', '/medicines/changes'], ['boss', '/medicines/changes'], ['arjun_staff', "/medicines/$drops/edit"]]));
 
+// Staff only ask for changes of medicines, and a manager or an admin approves them
+$visit = static function (string $name, string $path, ?array $post = null) use ($arjunDb, $user): array {
+    $_SESSION = ['user_id' => $user($name)['id'], 'username' => $name, 'role' => $user($name)['role'],
+        'branch' => 'arjunnagar', 'credential' => hash('sha256', $user($name)['password_hash']), 'csrf_token' => 'token'];
+    $_SERVER['REQUEST_METHOD'] = $post === null ? 'GET' : 'POST';
+    $_POST = $post === null ? [] : $post + ['csrf_token' => 'token'];
+    Web::loadUser($arjunDb, 'arjunnagar');
+    try {
+        $response = (new ReflectionMethod(App::class, 'dispatch'))->invoke(null, new Store('arjunnagar'), $path);
+        return [$response->status, $response->body, array_column(Web::takeMessages(), 1)];
+    } catch (HttpError $error) {
+        return [$error->status, '', []];
+    } finally {
+        $_SERVER['REQUEST_METHOD'] = 'GET';
+        $_POST = [];
+    }
+};
+$seeAll();
+$saved = static fn (): array => Products::get($arjunDb, $drops);
+$fields = static fn (array $change): array => $change + array_intersect_key($saved(), Products::BLANK);
+$lastRequest = static fn (): int => (int) $arjunDb->value('SELECT MAX(id) FROM medicine_requests');
+$before = $saved();
+$answer = $visit('arjun_staff', "/medicines/$drops/edit", ['name' => 'Ear drops', 'company' => 'Cipla', 'pack_size' => '10 ml',
+    'mrp' => '99', 'purchase_price' => '42.50', 'selling_price' => '50', 'units_per_pack' => '1', 'unit' => 'Unit', 'active' => 'on']);
+$check('staff: the change is only asked for', [303, true, $before, 1],
+    [$answer[0], str_contains($answer[2][0], 'only when the manager or an admin approves'), $saved(), MedicineRequests::countPending($arjunDb)]);
+$first = $lastRequest();
+$check('the MRP of staff is ignored, and refused when sent to the service', ['{"old":{"company":"","pack_size":"","units_per_pack":null},'
+    . '"new":{"company":"Cipla","pack_size":"10 ml","units_per_pack":1},"update_batches":false}', ValidationError::class],
+    [$arjunDb->value('SELECT data FROM medicine_requests WHERE id = ?', [$first]),
+    $error(static fn () => MedicineRequests::askForDetails($arjunDb, $staff, $drops, $fields(['mrp' => 9900])))]);
+$check('popup: manager and admin, not the staff', [['Medicine change to approve'], ['Medicine change to approve'], []],
+    [$news('boss'), $news('owner'), $news('arjun_staff')]);
+$check('the manager reads what was asked', 'medicine: Ear drops, change: company: – → Cipla; pack size: – → 10 ml; tablets per strip: – → 1',
+    Alerts::load($arjunDb, $user('boss'))['items'][0]['text']);
+$check('asking twice, or for another value, is refused', [ValidationError::class, ValidationError::class], [
+    $error(static fn () => MedicineRequests::askForDetails($arjunDb, $staff, $drops, $fields(['company' => 'Cipla']))),
+    $error(static fn () => MedicineRequests::askForDetails($arjunDb, $staff, $drops, $fields(['company' => 'Sun'])))]);
+MedicineRequests::askForDetails($arjunDb, $staff, $drops, $fields(['company' => 'Cipla', 'hsn_code' => '3004']));
+$second = $lastRequest();
+$check('only the rest is asked for', ['hsn code: – → 3004'], MedicineRequests::describe(
+    MedicineRequests::pendingFor($arjunDb, $drops)[1]['data'], null));
+$check('the pages show the lock and the waiting changes', [[true, true, true, false], [false, true, false, true]], array_map(
+    static function (string $name) use ($visit, $drops): array {
+        $page = $visit($name, "/medicines/$drops/edit")[1];
+        return [str_contains($page, 'Only a manager or an admin can change the MRP'), str_contains($page, 'Waiting for approval, not changed yet'),
+            str_contains($page, 'Send for approval'), str_contains($page, 'name="admin_pin"')];
+    }, ['arjun_staff', 'boss']));
+$check('staff cannot approve', [403, 2], [$visit('arjun_staff', "/requests/medicines/$first", ['decision' => 'approve'])[0],
+    MedicineRequests::countPending($arjunDb)]);
+$check('staff see the list without buttons, the manager with them', [[200, false, true], [200, true, true]], array_map(
+    static function (string $name) use ($visit): array {
+        [$status, $page] = $visit($name, '/requests/medicines');
+        return [$status, str_contains($page, 'value="approve"'), str_contains($page, 'pack size: – → 10 ml')];
+    }, ['arjun_staff', 'boss']));
+$seeAll();
+$answer = $visit('boss', "/requests/medicines/$first", ['decision' => 'approve']);
+$check('approved by the manager: now it is changed', [['Approved. The medicine is changed.'], 'Cipla', '10 ml', '', 1, 5000],
+    [$answer[2], ...array_values(array_intersect_key($saved(), array_flip(['company', 'pack_size', 'units_per_pack', 'hsn_code']))), $saved()['mrp']]);
+$check('staff get the answer', ['Medicine change approved'], $news('arjun_staff'));
+[$sql, $params] = Audit::medicineChanges('arjun_st');
+$check('the list names both, also when searching for the staff', ['boss', true], (static fn (array $entry): array => [$entry['username'],
+    in_array('requested by: arjun_staff', Audit::describe($entry), true)])($arjunDb->all($sql, $params)[0]));
+$check('a rejection needs an answer', ValidationError::class, $error(static fn () => MedicineRequests::reject($arjunDb, $boss, $second, '')));
+MedicineRequests::reject($arjunDb, $boss, $second, 'wrong code');
+$check('rejected: nothing changed, and it stays decided', ['', ValidationError::class], [$saved()['hsn_code'],
+    $error(static fn () => MedicineRequests::approve($arjunDb, $boss, $second))]);
+$check('a known price needs a reason', ValidationError::class,
+    $error(static fn () => MedicineRequests::askForDetails($arjunDb, $staff, $drops, $fields(['selling_price' => 4500]))));
+MedicineRequests::askForDetails($arjunDb, $staff, $drops, $fields(['selling_price' => 4500]), 'new rate', true);
+$price = $lastRequest();
+$check('the approval of a known price needs the admin PIN', [PinError::class, 5000, true], [
+    $error(static fn () => MedicineRequests::approve($arjunDb, $boss, $price)), $saved()['selling_price'],
+    str_contains($visit('boss', '/requests/medicines')[1], 'name="admin_pin"')]);
+MedicineRequests::approve($arjunDb, $boss, $price, '', '9513');
+$check('with the PIN it also counts for the stock', [4500, 4500], [$saved()['selling_price'], $dropsBatch()['rate']]);
+MedicineRequests::askForDetails($arjunDb, $staff, $drops, $fields(['company' => 'Sun']));
+Products::update($arjunDb, $boss, $drops, $fields(['company' => 'Zydus']));
+$check('a change in between is not overwritten', [ValidationError::class, 'Zydus'],
+    [$error(static fn () => MedicineRequests::approve($arjunDb, $boss, $lastRequest())), $saved()['company']]);
+MedicineRequests::reject($arjunDb, $boss, $lastRequest(), 'it is Zydus');
+$arjunDb->run('UPDATE batches SET expiry_date = NULL WHERE product_id = ?', [$drops]);
+$batchId = $dropsBatch()['id'];
+$visit('arjun_staff', "/medicines/batches/$batchId/expiry", ['expiry_date' => $late]);
+$check('the expiry date waits too', [null, ['batch no: DR', 'expiry date: – → ' . Clock::displayDate($late)], true], [$dropsBatch()['expiry_date'],
+    MedicineRequests::describe(MedicineRequests::pendingFor($arjunDb, $drops)[0]['data'], 'DR'),
+    str_contains($visit('arjun_staff', "/medicines/$drops")[1], 'Waiting for approval')]);
+MedicineRequests::approve($arjunDb, $boss, $lastRequest());
+$check('the expiry date after the approval', [$late, 0], [$dropsBatch()['expiry_date'], MedicineRequests::countPending($arjunDb)]);
+$visit('boss', "/medicines/$drops/edit", ['name' => 'Ear drops', 'company' => 'Zydus', 'pack_size' => '10 ml', 'mrp' => '60',
+    'purchase_price' => '42.50', 'selling_price' => '45', 'units_per_pack' => '1', 'unit' => 'Unit', 'active' => 'on',
+    'admin_pin' => '9513', 'reason' => 'new MRP']);
+$check('a manager changes the MRP at once with the PIN', 6000, $saved()['mrp']);
+
+$nose = Products::create($arjunDb, $boss, ['name' => 'Nose drops'] + Products::BLANK);
+$mrp = static fn (): ?int => Products::get($arjunDb, $nose)['mrp'];
+$locked = static fn (): bool => str_contains($visit('arjun_staff', "/medicines/$nose/edit")[1], 'Only a manager or an admin can change the MRP');
+$typed = static fn (string $mrp): array => ['name' => 'Nose drops', 'mrp' => $mrp, 'unit' => 'Unit', 'active' => 'on'];
+$wasLocked = $locked();
+$visit('arjun_staff', "/medicines/$nose/edit", $typed('80'));
+$check('staff can fill in a missing MRP, which waits too', [false, null, ['mrp: – → 80.00']], [$wasLocked, $mrp(),
+    MedicineRequests::describe(MedicineRequests::pendingFor($arjunDb, $nose)[0]['data'], null)]);
+$visit('boss', '/requests/medicines/' . $lastRequest(), ['decision' => 'approve']);
+$check('the manager approves it without the PIN, and then it is locked', [8000, true], [$mrp(), $locked()]);
+$visit('arjun_staff', "/medicines/$nose/edit", $typed('95'));
+$check('staff cannot change it any more', [8000, 0], [$mrp(), MedicineRequests::countPending($arjunDb)]);
+
 // Expenses and cash taken to the bank
 $spent = CashBook::add($arjunDb, $staff, CashBook::EXPENSES, ['entry_date' => $today, 'category' => 'Other',
     'description' => 'Bags', 'paid_to' => '', 'payment_mode' => 'CASH', 'amount' => 2500]);
@@ -509,6 +617,60 @@ $arjunDb->run("UPDATE payments SET created_at = '2026-11-29 10:00:00' WHERE bill
 $arjunDb->run("UPDATE payments SET created_at = '2026-11-30 10:00:00' WHERE bill_id = ?", [$part]);
 $check('a week starts on Monday', ['23-Nov-2026 to 29-Nov-2026', '30-Nov-2026 to 06-Dec-2026'],
     array_column(CashBook::collection($arjunDb, '2026-11-01', '2026-11-30', 'week'), 'period'));
+
+// A bill for a sale of another day. On 1 April there is no earlier day in the financial year.
+$yesterday = Clock::addDays($today, -1);
+if (Billing::earliestDate() <= $yesterday) {
+    $cashOf = static fn (string $day): int => (int) (CashBook::collection($arjunDb, $day, $day, 'all')[0]['cash'] ?? 0);
+    $salesOf = static fn (string $day): int => Reports::summary($arjunDb, $day, $day)['net_sales'];
+    $dated = static fn (Actor $actor, bool $isManager, string $token, ?string $date, string $reason = 'sold before the start',
+        string $mode = 'CASH', mixed $customer = null): int => BillRequests::newBill($arjunDb, $actor, $isManager,
+            ['lines' => [['product_id' => $syrup, 'quantity' => 1]], 'discount' => []] + $bill(1, $token, 10000, $mode, $customer),
+            $date, $reason);
+    $dateOf = static fn (int $id): string => Billing::get($arjunDb, $id)['bill_date'];
+    $before = [$cashOf($today), $cashOf($yesterday), $salesOf($yesterday), $stock()];
+    $old = $dated($boss, true, 'e1', $yesterday);
+    $check('a manager dates a bill back, with its payment', ["$yesterday 00:00:00", Clock::displayDate($yesterday), 0, 10000, 10000, -1],
+        [$dateOf($old), Clock::displayDatetime($dateOf($old)), $cashOf($today) - $before[0], $cashOf($yesterday) - $before[1],
+            $salesOf($yesterday) - $before[2], $stock() - $before[3]]);
+    $check('sending it twice gives the same bill', $old, $dated($boss, true, 'e1', $yesterday));
+    $seeAll();
+    $asked = $dated($staff, false, 'e2', $yesterday);
+    $check('staff ask for the date', [$today, ['Bill date: ' . Clock::displayDate($today) . ' → ' . Clock::displayDate($yesterday)]],
+        [substr($dateOf($asked), 0, 10), (static fn (array $request): array => BillRequests::describe($request['kind'],
+            json_decode($request['data'], true)))(BillRequests::pendingFor($arjunDb, $asked))]);
+    $check('staff sending it twice ask once', $asked, $dated($staff, false, 'e2', $yesterday));
+    BillRequests::approve($arjunDb, $boss, (int) BillRequests::pendingFor($arjunDb, $asked)['id']);
+    $check('the approved date counts', ["$yesterday 00:00:00", 20000], [$dateOf($asked), $cashOf($yesterday) - $before[1]]);
+    $check('the admin sees old and new date', true, str_contains(implode(' ', array_column(Alerts::load($arjunDb,
+        $user('owner'))['items'], 'text')), 'bill date: ' . Clock::displayDate($today) . ' → ' . Clock::displayDate($yesterday)));
+    $bills = (int) $arjunDb->value('SELECT COUNT(*) FROM bills');
+    $refused = static fn (string $date, string $reason = 'late'): string => $error(static fn () => $dated($boss, true,
+        'e3', $date, $reason));
+    $check('a date needs a reason, and is neither later nor very old', array_fill(0, 3, ValidationError::class),
+        [$refused($yesterday, ''), $refused(Clock::addDays($today, 1)), $refused(Clock::addDays($today, -31))]);
+    $check('then no bill is saved', $bills, (int) $arjunDb->value('SELECT COUNT(*) FROM bills'));
+    $check('the date of today is no change', [$today, null], (static function (int $id) use ($arjunDb, $dateOf): array {
+        return [substr($dateOf($id), 0, 10), BillRequests::pendingFor($arjunDb, $id)];
+    })($dated($staff, false, 'e4', $today, '')));
+    $credit = $dated($boss, true, 'e5', $yesterday, 'sold before the start', 'CREDIT',
+        ['name' => 'Late Payer', 'phone' => '', 'address' => '', 'confirmed' => true]);
+    $before = $cashOf($today);
+    Payments::receive($arjunDb, $boss, $credit, 10000, 'CASH');
+    $change = static fn (int $id, string $date): string => $error(static fn () => BillRequests::submit($arjunDb, $boss, true,
+        $id, BillRequests::DETAILS, ['bill_date' => $date], 'wrong day'));
+    $check('money received later keeps its day', [10000, 'none', 10000], [$cashOf($today) - $before, $change($credit, $today),
+        $cashOf($today) - $before]);
+    $arjunDb->run('UPDATE payments SET created_at = ? WHERE bill_id = ?', ["$yesterday 10:00:00", $credit]);
+    $check('a bill is not later than its payment', [ValidationError::class, 'none'], [
+        (static function () use ($arjunDb, $credit, $yesterday, $change, $today): string {
+            $arjunDb->run('UPDATE bills SET bill_date = ? WHERE id = ?', ["$yesterday 00:00:00", $credit]);
+            return $change($credit, $today);
+        })(), $change($old, $today)]);
+    $arjunDb->run('UPDATE bills SET bill_date = ? WHERE id = ?', [Clock::addDays(substr(Billing::financialYear($today), 0, 4) . '-04-01', -1)
+        . ' 10:00:00', $old]);
+    $check('the number belongs to the financial year', ValidationError::class, $change($old, $today));
+}
 
 // Links for customers
 $link = substr(strrchr(BillLink::create(Billing::get($arjunDb, $part)), '/'), 1);

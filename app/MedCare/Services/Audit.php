@@ -58,16 +58,31 @@ final class Audit
             JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     }
 
+    /** The name of a value for people. */
+    public static function label(string $key): string
+    {
+        return self::LABELS[$key] ?? str_replace('_', ' ', $key);
+    }
+
     /**
-     * The values of an entry as lines like "mrp: 10.00 → 12.00". A dash stands for an empty value.
+     * The values of an entry as in lines().
      *
      * @param string $except a value that is shown elsewhere
      * @return list<string>
      */
     public static function describe(array $entry, string $except = ''): array
     {
-        $old = json_decode($entry['old_value'] ?? '{}', true);
-        $new = json_decode($entry['new_value'] ?? '{}', true);
+        return self::lines(json_decode($entry['old_value'] ?? '{}', true), json_decode($entry['new_value'] ?? '{}', true),
+            $except);
+    }
+
+    /**
+     * Values as lines like "mrp: 10.00 → 12.00". A dash stands for an empty value.
+     *
+     * @return list<string>
+     */
+    public static function lines(array $old, array $new, string $except = ''): array
+    {
         $text = static fn (mixed $value): string => match (true) {
             is_bool($value) => $value ? 'yes' : 'no',
             $value === null, $value === '' => '–',
@@ -82,7 +97,7 @@ final class Audit
                     || (!$isChange && ($value === null || $value === ''))) {
                 continue;
             }
-            $lines[] = (self::LABELS[$key] ?? str_replace('_', ' ', (string) $key)) . ': '
+            $lines[] = self::label((string) $key) . ': '
                 . ($isChange ? "{$text($old[$key])} → " : '') . $text($value);
         }
         return $lines;
@@ -98,8 +113,10 @@ final class Audit
             . "LEFT JOIN products q ON q.id = b.product_id WHERE a.entity IN ('product', 'batch')";
         $params = [];
         if ($text !== '') {
-            $sql .= " AND (a.username LIKE ? ESCAPE '\\' OR COALESCE(p.name, q.name) LIKE ? ESCAPE '\\')";
-            $params = [Db::like($text), Db::like($text)];
+            $sql .= " AND (a.username LIKE ? ESCAPE '\\' OR COALESCE(p.name, q.name) LIKE ? ESCAPE '\\' "
+                . "OR a.new_value LIKE ? ESCAPE '\\')";
+            // requested_by is the last value of an entry, so this finds only the user who asked for the change.
+            $params = [Db::like($text), Db::like($text), '%"requested\_by":"' . Db::like($text)];
         }
         return ["$sql ORDER BY a.id DESC", $params];
     }

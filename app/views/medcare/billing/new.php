@@ -1,5 +1,6 @@
 <?php
 use MedCare\Services\Billing;
+use MedCare\Web;
 
 $lock = $can_change_discount ? '' : ' disabled';
 ?>
@@ -60,6 +61,14 @@ $lock = $can_change_discount ? '' : ' disabled';
           <input class="form-control" id="discount" type="number" min="0" step="0.01" placeholder="0" value="<?= $store['bill_discount_rate'] ? rate($store['bill_discount_rate']) : '' ?>"<?= $lock ?>>
           <select class="form-select discount-type" id="discount_type" aria-label="Discount type"<?= $lock ?>><option value="percent">%</option><option value="amount">₹</option></select>
           <?php if ($lock): ?><div class="form-text w-100">Set by the admin for all bills.</div><?php endif ?>
+        </div>
+        <label class="form-label" for="bill_date">Bill date</label>
+        <input class="form-control mb-3" id="bill_date" type="date" value="<?= e($today) ?>" min="<?= e(Billing::earliestDate()) ?>" max="<?= e($today) ?>" required>
+        <div class="pin-box mb-3" id="other_date" hidden>
+          <label class="form-label required" for="date_reason">Why is the bill not from today?</label>
+          <input class="form-control" id="date_reason" minlength="3" maxlength="300" disabled required>
+          <div class="form-text">The sale and its payment count for that day. For money received today, choose CREDIT and receive the payment on the bill.
+            <?= Web::isManager() ? '' : 'A manager or admin has to approve the date.' ?></div>
         </div>
         <label class="form-label" for="payment_mode">Payment mode</label>
         <select class="form-select mb-3" id="payment_mode"><?php foreach (Billing::PAYMENT_MODES as $mode): ?><option value="<?= e($mode) ?>"><?= $mode === Billing::CREDIT ? 'CREDIT (pay later)' : e($mode) ?></option><?php endforeach ?></select>
