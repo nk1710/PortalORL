@@ -12,6 +12,7 @@ use MedCare\Services\BillRequests;
 use MedCare\Services\Pin;
 use MedCare\Services\Returns;
 use MedCare\Units;
+use MedCare\Validation;
 use MedCare\Web;
 use Portal\Request;
 use Portal\Response;
@@ -73,6 +74,7 @@ final class BillChanges
         $isSaved = self::submit($db, $id, BillRequests::DETAILS, static function () use ($bill): array {
             $form = new FormReader();
             $input = [
+                'bill_date' => $form->parsed('bill_date', 'Bill date', Validation::date(...)) ?? '',
                 'payment_mode' => Request::form('payment_mode') ?: $bill['payment_mode'],
                 'bill_type' => $form->choice('bill_type', 'Bill type', Billing::BILL_TYPES),
                 'patient_no' => $form->text('patient_no', 'Patient ID', maxLength: 30),

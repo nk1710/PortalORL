@@ -33,9 +33,10 @@ final class Clock
         return $value ? (new \DateTimeImmutable(substr($value, 0, 10)))->format('d-M-Y') : '';
     }
 
+    /** Midnight stands for an unknown time, as on a bill whose date was changed. It is left out. */
     public static function displayDatetime(?string $value): string
     {
-        return $value ? self::displayDate($value) . ' ' . substr($value, 11, 5) : '';
+        return $value ? self::displayDate($value) . (str_ends_with($value, ' 00:00:00') ? '' : ' ' . substr($value, 11, 5)) : '';
     }
 
     public static function displayMonth(?string $value): string

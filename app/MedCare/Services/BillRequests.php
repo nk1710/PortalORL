@@ -23,8 +23,24 @@ final class BillRequests
     public const KINDS = [self::DETAILS => 'Correct details', self::RETURN => 'Return medicines',
         self::CANCEL => 'Cancel bill'];
     /** Details of a bill that can be corrected. Medicines and amounts never change; such a bill is cancelled. */
-    public const FIELDS = ['payment_mode' => 'Payment mode', 'bill_type' => 'Bill type', 'patient_no' => 'Patient ID',
-        'doctor_name' => 'Doctor', 'prescription_ref' => 'Prescription'];
+    public const FIELDS = ['bill_date' => 'Bill date', 'payment_mode' => 'Payment mode', 'bill_type' => 'Bill type',
+        'patient_no' => 'Patient ID', 'doctor_name' => 'Doctor', 'prescription_ref' => 'Prescription'];
+
+    /**
+     * Saves a new bill. With a $date, the bill is for a sale of that day, which a manager has to approve like
+     * any other correction. Until then it has the date of today.
+     */
+    public static function newBill(Db $db, Actor $actor, bool $isApproved, array $bill, ?string $date, string $reason): int
+    {
+        return $db->transaction(static function () use ($db, $actor, $isApproved, $bill, $date, $reason): int {
+            $isNew = $db->value('SELECT id FROM bills WHERE request_token = ?', [$bill['request_token']]) === null;
+            $id = Billing::save($db, $actor, $bill);
+            if ($isNew && $date !== null && $date !== Clock::today()) {
+                self::submit($db, $actor, $isApproved, $id, self::DETAILS, ['bill_date' => $date], $reason);
+            }
+            return $id;
+        });
+    }
 
     /**
      * Saves a request, and carries it out at once when $isApproved.
@@ -43,7 +59,7 @@ final class BillRequests
                 throw new ValidationError('A request for this bill is already waiting. It must be decided first.');
             }
             $data = match ($kind) {
-                self::DETAILS => self::details($bill, $input),
+                self::DETAILS => self::details($db, $bill, $input),
                 self::RETURN => self::returned($db, $billId, $input['quantities'])
                     + ['refund_mode' => self::refundMode($input)],
                 self::CANCEL => self::everythingLeft($db, $billId) + ['refund_mode' => self::refundMode($input)],
@@ -120,12 +136,20 @@ final class BillRequests
     }
 
     /** The details that differ from the saved bill. */
-    private static function details(array $bill, array $input): array
+    private static function details(Db $db, array $bill, array $input): array
     {
+        if (isset($input['bill_date'])) {
+            // The time of a sale on another day is not known.
+            $input['bill_date'] = $input['bill_date'] === substr($bill['bill_date'], 0, 10) ? $bill['bill_date']
+                : "{$input['bill_date']} 00:00:00";
+        }
         $new = array_filter(array_intersect_key($input, self::FIELDS),
             static fn (string $value, string $key): bool => $value !== $bill[$key], ARRAY_FILTER_USE_BOTH);
         if (!$new) {
             throw new ValidationError('Nothing was changed.');
+        }
+        if (isset($new['bill_date'])) {
+            self::checkDate($db, $bill, substr($new['bill_date'], 0, 10));
         }
         $after = $new + $bill;
         if (isset($new['payment_mode']) && ($bill['payment_mode'] === Billing::CREDIT
@@ -145,6 +169,26 @@ final class BillRequests
             }
         }
         return ['old' => array_intersect_key($bill, $new), 'new' => $new];
+    }
+
+    private static function checkDate(Db $db, array $bill, string $date): void
+    {
+        if ($date > Clock::today()) {
+            throw new ValidationError('The bill date must not be in the future.');
+        }
+        if ($date < Clock::addDays(Clock::today(), -Billing::MAX_DAYS_BACK)) {
+            throw new ValidationError('The bill date can be at most ' . Billing::MAX_DAYS_BACK . ' days back.');
+        }
+        if (Billing::financialYear($date) !== Billing::financialYear($bill['bill_date'])) {
+            throw new ValidationError("The bill number {$bill['bill_no']} belongs to another financial year than this date.");
+        }
+        $later = $db->value('SELECT MIN(at) FROM (SELECT MIN(created_at) AS at FROM returns WHERE bill_id = ? '
+            . 'UNION ALL SELECT MIN(created_at) FROM payments WHERE bill_id = ? AND ?)',
+            [$bill['id'], $bill['id'], (int) ($bill['payment_mode'] === Billing::CREDIT)]);
+        if ($later !== null && $date > substr($later, 0, 10)) {
+            throw new ValidationError('Medicines were returned or money was received on ' . Clock::displayDate($later)
+                . '. The bill date must not be later.');
+        }
     }
 
     /** @param array<int, int> $quantities bill item id => returned quantity */
@@ -185,8 +229,13 @@ final class BillRequests
                 $db->run('UPDATE payments SET payment_mode = ? WHERE bill_id = ?',
                     [$data['new']['payment_mode'], $bill['id']]);
             }
-            Audit::record($db, $actor, 'UPDATE', 'bill', $bill['id'], ['bill_no' => $bill['bill_no']] + $data['old'],
-                $data['new'], $reason);
+            if (isset($data['new']['bill_date']) && $bill['payment_mode'] !== Billing::CREDIT) {
+                // The money was received with the sale. For a credit bill every payment has its own day.
+                $db->run('UPDATE payments SET created_at = ? WHERE bill_id = ?', [$data['new']['bill_date'], $bill['id']]);
+            }
+            Audit::record($db, $actor, 'UPDATE', 'bill', $bill['id'],
+                ['bill_no' => $bill['bill_no']] + self::withPlainDate($data['old']),
+                self::withPlainDate($data['new']), $reason);
             return 0;
         }
         $isCancel = $kind === self::CANCEL;
@@ -199,12 +248,22 @@ final class BillRequests
         return $cash;
     }
 
+    private static function withPlainDate(array $values): array
+    {
+        return isset($values['bill_date']) ? ['bill_date' => substr($values['bill_date'], 0, 10)] + $values : $values;
+    }
+
     /** @return list<string> what a request changes, one text per line */
     public static function describe(string $kind, array $data): array
     {
         if ($kind === self::DETAILS) {
+            $text = static fn (string $key, string $value): string => match (true) {
+                $value === '' => 'empty',
+                $key === 'bill_date' => Clock::displayDate($value),
+                default => $value,
+            };
             return array_map(static fn (string $key): string => self::FIELDS[$key] . ': '
-                . ($data['old'][$key] ?: 'empty') . ' → ' . ($data['new'][$key] ?: 'empty'), array_keys($data['new']));
+                . $text($key, $data['old'][$key]) . ' → ' . $text($key, $data['new'][$key]), array_keys($data['new']));
         }
         return [...$data['items'], "Money back by {$data['refund_mode']}"];
     }

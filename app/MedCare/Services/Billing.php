@@ -17,6 +17,8 @@ final class Billing
     public const PAYMENT_MODES = [...Payments::MODES, self::CREDIT];
     /** Empty: sale without a hospital visit. */
     public const BILL_TYPES = ['OPD', 'IPD', 'Day Care', ''];
+    /** A bill can be dated back for a sale that was not entered on its day. */
+    public const MAX_DAYS_BACK = 30;
 
     /**
      * Chooses batches by earliest expiry date, skipping expired ones.
@@ -197,6 +199,13 @@ final class Billing
         [$year, $month] = array_map('intval', explode('-', $date));
         $start = $month >= 4 ? $year : $year - 1;
         return sprintf('%d-%02d', $start, ($start + 1) % 100);
+    }
+
+    /** The earliest date that a bill can get now. Its number belongs to the financial year, so the date has to as well. */
+    public static function earliestDate(): string
+    {
+        $today = Clock::today();
+        return max(Clock::addDays($today, -self::MAX_DAYS_BACK), substr(self::financialYear($today), 0, 4) . '-04-01');
     }
 
     /** Consecutive numbers that restart every financial year. */

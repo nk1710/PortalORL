@@ -510,6 +510,60 @@ $arjunDb->run("UPDATE payments SET created_at = '2026-11-30 10:00:00' WHERE bill
 $check('a week starts on Monday', ['23-Nov-2026 to 29-Nov-2026', '30-Nov-2026 to 06-Dec-2026'],
     array_column(CashBook::collection($arjunDb, '2026-11-01', '2026-11-30', 'week'), 'period'));
 
+// A bill for a sale of another day. On 1 April there is no earlier day in the financial year.
+$yesterday = Clock::addDays($today, -1);
+if (Billing::earliestDate() <= $yesterday) {
+    $cashOf = static fn (string $day): int => (int) (CashBook::collection($arjunDb, $day, $day, 'all')[0]['cash'] ?? 0);
+    $salesOf = static fn (string $day): int => Reports::summary($arjunDb, $day, $day)['net_sales'];
+    $dated = static fn (Actor $actor, bool $isManager, string $token, ?string $date, string $reason = 'sold before the start',
+        string $mode = 'CASH', mixed $customer = null): int => BillRequests::newBill($arjunDb, $actor, $isManager,
+            ['lines' => [['product_id' => $syrup, 'quantity' => 1]], 'discount' => []] + $bill(1, $token, 10000, $mode, $customer),
+            $date, $reason);
+    $dateOf = static fn (int $id): string => Billing::get($arjunDb, $id)['bill_date'];
+    $before = [$cashOf($today), $cashOf($yesterday), $salesOf($yesterday), $stock()];
+    $old = $dated($boss, true, 'e1', $yesterday);
+    $check('a manager dates a bill back, with its payment', ["$yesterday 00:00:00", Clock::displayDate($yesterday), 0, 10000, 10000, -1],
+        [$dateOf($old), Clock::displayDatetime($dateOf($old)), $cashOf($today) - $before[0], $cashOf($yesterday) - $before[1],
+            $salesOf($yesterday) - $before[2], $stock() - $before[3]]);
+    $check('sending it twice gives the same bill', $old, $dated($boss, true, 'e1', $yesterday));
+    $seeAll();
+    $asked = $dated($staff, false, 'e2', $yesterday);
+    $check('staff ask for the date', [$today, ['Bill date: ' . Clock::displayDate($today) . ' → ' . Clock::displayDate($yesterday)]],
+        [substr($dateOf($asked), 0, 10), (static fn (array $request): array => BillRequests::describe($request['kind'],
+            json_decode($request['data'], true)))(BillRequests::pendingFor($arjunDb, $asked))]);
+    $check('staff sending it twice ask once', $asked, $dated($staff, false, 'e2', $yesterday));
+    BillRequests::approve($arjunDb, $boss, (int) BillRequests::pendingFor($arjunDb, $asked)['id']);
+    $check('the approved date counts', ["$yesterday 00:00:00", 20000], [$dateOf($asked), $cashOf($yesterday) - $before[1]]);
+    $check('the admin sees old and new date', true, str_contains(implode(' ', array_column(Alerts::load($arjunDb,
+        $user('owner'))['items'], 'text')), 'bill date: ' . Clock::displayDate($today) . ' → ' . Clock::displayDate($yesterday)));
+    $bills = (int) $arjunDb->value('SELECT COUNT(*) FROM bills');
+    $refused = static fn (string $date, string $reason = 'late'): string => $error(static fn () => $dated($boss, true,
+        'e3', $date, $reason));
+    $check('a date needs a reason, and is neither later nor very old', array_fill(0, 3, ValidationError::class),
+        [$refused($yesterday, ''), $refused(Clock::addDays($today, 1)), $refused(Clock::addDays($today, -31))]);
+    $check('then no bill is saved', $bills, (int) $arjunDb->value('SELECT COUNT(*) FROM bills'));
+    $check('the date of today is no change', [$today, null], (static function (int $id) use ($arjunDb, $dateOf): array {
+        return [substr($dateOf($id), 0, 10), BillRequests::pendingFor($arjunDb, $id)];
+    })($dated($staff, false, 'e4', $today, '')));
+    $credit = $dated($boss, true, 'e5', $yesterday, 'sold before the start', 'CREDIT',
+        ['name' => 'Late Payer', 'phone' => '', 'address' => '', 'confirmed' => true]);
+    $before = $cashOf($today);
+    Payments::receive($arjunDb, $boss, $credit, 10000, 'CASH');
+    $change = static fn (int $id, string $date): string => $error(static fn () => BillRequests::submit($arjunDb, $boss, true,
+        $id, BillRequests::DETAILS, ['bill_date' => $date], 'wrong day'));
+    $check('money received later keeps its day', [10000, 'none', 10000], [$cashOf($today) - $before, $change($credit, $today),
+        $cashOf($today) - $before]);
+    $arjunDb->run('UPDATE payments SET created_at = ? WHERE bill_id = ?', ["$yesterday 10:00:00", $credit]);
+    $check('a bill is not later than its payment', [ValidationError::class, 'none'], [
+        (static function () use ($arjunDb, $credit, $yesterday, $change, $today): string {
+            $arjunDb->run('UPDATE bills SET bill_date = ? WHERE id = ?', ["$yesterday 00:00:00", $credit]);
+            return $change($credit, $today);
+        })(), $change($old, $today)]);
+    $arjunDb->run('UPDATE bills SET bill_date = ? WHERE id = ?', [Clock::addDays(substr(Billing::financialYear($today), 0, 4) . '-04-01', -1)
+        . ' 10:00:00', $old]);
+    $check('the number belongs to the financial year', ValidationError::class, $change($old, $today));
+}
+
 // Links for customers
 $link = substr(strrchr(BillLink::create(Billing::get($arjunDb, $part)), '/'), 1);
 $check('a link opens its bill', $part, BillLink::open($arjunDb, $link));
