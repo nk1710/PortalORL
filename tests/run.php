@@ -586,6 +586,19 @@ $visit('boss', "/medicines/$drops/edit", ['name' => 'Ear drops', 'company' => 'Z
     'admin_pin' => '9513', 'reason' => 'new MRP']);
 $check('a manager changes the MRP at once with the PIN', 6000, $saved()['mrp']);
 
+$nose = Products::create($arjunDb, $boss, ['name' => 'Nose drops'] + Products::BLANK);
+$mrp = static fn (): ?int => Products::get($arjunDb, $nose)['mrp'];
+$locked = static fn (): bool => str_contains($visit('arjun_staff', "/medicines/$nose/edit")[1], 'Only a manager or an admin can change the MRP');
+$typed = static fn (string $mrp): array => ['name' => 'Nose drops', 'mrp' => $mrp, 'unit' => 'Unit', 'active' => 'on'];
+$wasLocked = $locked();
+$visit('arjun_staff', "/medicines/$nose/edit", $typed('80'));
+$check('staff can fill in a missing MRP, which waits too', [false, null, ['mrp: – → 80.00']], [$wasLocked, $mrp(),
+    MedicineRequests::describe(MedicineRequests::pendingFor($arjunDb, $nose)[0]['data'], null)]);
+$visit('boss', '/requests/medicines/' . $lastRequest(), ['decision' => 'approve']);
+$check('the manager approves it without the PIN, and then it is locked', [8000, true], [$mrp(), $locked()]);
+$visit('arjun_staff', "/medicines/$nose/edit", $typed('95'));
+$check('staff cannot change it any more', [8000, 0], [$mrp(), MedicineRequests::countPending($arjunDb)]);
+
 // Expenses and cash taken to the bank
 $spent = CashBook::add($arjunDb, $staff, CashBook::EXPENSES, ['entry_date' => $today, 'category' => 'Other',
     'description' => 'Bags', 'paid_to' => '', 'payment_mode' => 'CASH', 'amount' => 2500]);

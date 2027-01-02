@@ -11,7 +11,7 @@ $isRequest = $product && !Web::isManager();
 $value = static fn (string $name, mixed $saved): string => $posted ? Request::form($name) : (string) $saved;
 $price = static function (string $name, string $label) use ($product, $value, $unknown_prices, $isRequest): string {
     $saved = Units::rupees($product[$name] ?? null);
-    if ($isRequest && $name === 'mrp') {
+    if ($isRequest && $name === 'mrp' && $product['mrp']) {
         return field($name, $label, $saved, ['type' => 'number', 'width' => 'col-md-3', 'disabled' => true,
             'help' => 'Only a manager or an admin can change the MRP.']);
     }

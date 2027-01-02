@@ -19,6 +19,7 @@ final class MedicineRequests
 {
     /**
      * Asks for changes of a medicine. Returns false when nothing differs from the saved values.
+     * An MRP that is not known yet can be filled in, but a known one cannot be changed.
      *
      * @param array $data all values, by the keys of Products::BLANK
      */
@@ -28,7 +29,7 @@ final class MedicineRequests
         return $db->transaction(static function () use ($db, $actor, $productId, $data, $reason, $updateBatches): bool {
             $product = Products::get($db, $productId);
             [$old, $new] = Products::changes($product, $data);
-            if (array_key_exists('mrp', $new)) {
+            if ($product['mrp'] && array_key_exists('mrp', $new)) {
                 throw new ValidationError('Only a manager or an admin can change the MRP.');
             }
             if (!$new) {

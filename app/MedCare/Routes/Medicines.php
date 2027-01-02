@@ -128,9 +128,12 @@ final class Medicines
                     $changed = Products::update($db, Web::actor(), $id, $data, Request::form('admin_pin'),
                         Request::form('reason'), Request::has('update_batches'));
                 } else {
-                    // The form of staff shows the MRP, but does not send it.
-                    $changed = MedicineRequests::askForDetails($db, Web::actor(), $id,
-                        ['mrp' => $product['mrp']] + $data, Request::form('reason'), Request::has('update_batches'));
+                    if ($product['mrp']) {
+                        // The form of staff shows a known MRP, but does not send it.
+                        $data['mrp'] = $product['mrp'];
+                    }
+                    $changed = MedicineRequests::askForDetails($db, Web::actor(), $id, $data, Request::form('reason'),
+                        Request::has('update_batches'));
                 }
                 Web::flash(match (true) {
                     !$changed => 'Nothing was changed.',
